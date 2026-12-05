@@ -1,0 +1,74 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { discoverSpecsForOrigin, fetchSitemapSeedUrls, parseSitemapUrls, type FetchLike } from '../src/discovery.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const llmsTxt = readFileSync(resolve(__dirname, '../fixtures/llms.txt'), 'utf-8');
+const openApiJson = readFileSync(resolve(__dirname, '../fixtures/openapi.json'), 'utf-8');
+const sitemapXml = readFileSync(resolve(__dirname, '../fixtures/sitemap.xml'), 'utf-8');
+
+describe('discoverSpecsForOrigin', () => {
+  it('discovers and parses llms.txt and OpenAPI JSON while ignoring 404s and HTML fallbacks', async () => {
+    const mockFetch: FetchLike = async (url) => {
+      if (url === 'https://docs.acme-agent.test/llms.txt') {
+        return { ok: true, status: 200, text: async () => llmsTxt };
+      }
+      if (url === 'https://docs.acme-agent.test/llms-full.txt') {
+        // Simulate SPA returning HTML 200 instead of plain text
+        return { ok: true, status: 200, text: async () => '<!DOCTYPE html><html></html>' };
+      }
+      if (url === 'https://docs.acme-agent.test/openapi.json') {
+        return { ok: true, status: 200, text: async () => openApiJson };
+      }
+      return { ok: false, status: 404, text: async () => 'Not Found' };
+    };
+
+    const specs = await discoverSpecsForOrigin(
+      'https://docs.acme-agent.test',
+      ['https://docs.acme-agent.test/openapi.json'],
+      mockFetch,
+      5000,
+    );
+
+    expect(specs).toHaveLength(2);
+    expect(specs[0]).toMatchObject({
+      type: 'llms.txt',
+      url: 'https://docs.acme-agent.test/llms.txt',
+      title: 'Acme Agent Docs',
+      linkCount: 3,
+    });
+    expect(specs[1]).toMatchObject({
+      type: 'openapi',
+      url: 'https://docs.acme-agent.test/openapi.json',
+      title: 'Acme Agent API',
+      specVersion: '3.1.0',
+      endpointCount: 2,
+    });
+  });
+
+  it('parses same-origin doc URLs from sitemap.xml while filtering cross-origin and asset URLs', async () => {
+    const parsed = parseSitemapUrls(sitemapXml, 'https://docs.acme-agent.test', 10);
+    expect(parsed).toEqual([
+      'https://docs.acme-agent.test/docs/api',
+      'https://docs.acme-agent.test/docs/auth',
+    ]);
+
+    const limited = parseSitemapUrls(sitemapXml, 'https://docs.acme-agent.test', 1);
+    expect(limited).toEqual(['https://docs.acme-agent.test/docs/api']);
+
+    const mockFetch: FetchLike = async (url) => {
+      if (url === 'https://docs.acme-agent.test/sitemap.xml') {
+        return { ok: true, status: 200, text: async () => sitemapXml };
+      }
+      return { ok: false, status: 404, text: async () => 'Not Found' };
+    };
+
+    const fetched = await fetchSitemapSeedUrls('https://docs.acme-agent.test', mockFetch, 5000, 10);
+    expect(fetched).toEqual([
+      'https://docs.acme-agent.test/docs/api',
+      'https://docs.acme-agent.test/docs/auth',
+    ]);
+  });
+});

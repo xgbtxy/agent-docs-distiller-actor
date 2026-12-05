@@ -1,0 +1,25 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "Agent-Ready Web & Docs Distiller Output",
+  "type": "object",
+  "properties": {
+    "distilledPages": {
+      "type": "string",
+      "title": "Distilled Pages Dataset",
+      "description": "Dataset containing clean Markdown, structured tables, metadata, and discovered specs per URL.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    },
+    "runSummary": {
+      "type": "string",
+      "title": "Run Summary & PPE Charge Ledger",
+      "description": "Key-value store record summarizing pages processed, specs discovered, and Pay-Per-Event charges.",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/OUTPUT"
+    },
+    "llmsFullMarkdown": {
+      "type": "string",
+      "title": "LLMS_FULL.md RAG Bundle",
+      "description": "Single RAG-ready Markdown bundle combining all distilled pages with a Table of Contents and token estimates.",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/LLMS_FULL.md"
+    }
+  }
+}

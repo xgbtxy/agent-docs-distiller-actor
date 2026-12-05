@@ -1,0 +1,16 @@
+{
+  "actorSpecification": 1,
+  "name": "agent-docs-distiller",
+  "title": "Agent-Ready Web & Docs Distiller (Markdown, Tables, llms.txt & OpenAPI)",
+  "description": "Fast, browserless Pay-Per-Event (PPE) Actor for AI Agents & MCP workflows. Converts public web pages and developer docs into clean LLM-ready Markdown, structured JSON tables, metadata, and automatically discovers llms.txt & OpenAPI specs.",
+  "version": "1.0",
+  "buildTag": "latest",
+  "minMemoryMbytes": 128,
+  "maxMemoryMbytes": 512,
+  "dockerfile": "../Dockerfile",
+  "input": "./input_schema.json",
+  "output": "./output_schema.json",
+  "storages": {
+    "dataset": "./dataset_schema.json"
+  }
+}

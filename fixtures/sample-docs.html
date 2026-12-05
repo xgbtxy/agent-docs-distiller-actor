@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Acme Agent API - Developer Docs</title>
+  <meta name="description" content="Fast REST and MCP endpoints for autonomous AI agents." />
+  <link rel="alternate" type="application/json" href="/openapi.json" />
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "TechArticle",
+      "headline": "Acme Agent API Documentation"
+    }
+  </script>
+</head>
+<body>
+  <nav>
+    <a href="/pricing">Pricing</a>
+    <a href="/blog">Blog</a>
+  </nav>
+  <main>
+    <h1>Acme Agent API</h1>
+    <p>Welcome to the <strong>Acme Agent API</strong>. Use these endpoints to query structured market feeds.</p>
+    <h2>Authentication</h2>
+    <p>See the <a href="/docs/auth">Authentication Guide</a> or inspect our <a href="/llms.txt">llms.txt</a>.</p>
+    <h2>Rate Limits &amp; Pricing</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Plan</th>
+          <th>RequestsPerMin</th>
+          <th>PriceUsd</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Free</td>
+          <td>60</td>
+          <td>0.00</td>
+        </tr>
+        <tr>
+          <td>x402-PayPerCall</td>
+          <td>600</td>
+          <td>0.005</td>
+        </tr>
+      </tbody>
+    </table>
+    <pre><code class="language-bash">curl -X GET https://docs.acme-agent.test/v1/status</code></pre>
+  </main>
+  <footer>
+    <p>Copyright 2026 Acme Inc.</p>
+  </footer>
+</body>
+</html>

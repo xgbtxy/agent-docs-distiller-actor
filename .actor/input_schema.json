@@ -1,0 +1,72 @@
+{
+  "title": "Agent-Ready Web & Docs Distiller Input",
+  "description": "Provide one or more public URLs to distill into clean LLM-ready Markdown, structured tables, metadata, and discover llms.txt / OpenAPI specs.",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "urls": {
+      "title": "Target URLs",
+      "type": "array",
+      "description": "List of public HTTP/HTTPS URLs to distill into clean Markdown and structured JSON.",
+      "editor": "stringList",
+      "prefill": ["https://docs.apify.com/platform/actors"],
+      "minItems": 1,
+      "maxItems": 100
+    },
+    "maxPages": {
+      "title": "Max Pages",
+      "type": "integer",
+      "description": "Maximum number of pages to process (including discovered same-origin doc links when followDocLinks is true).",
+      "default": 10,
+      "minimum": 1,
+      "maximum": 200
+    },
+    "followDocLinks": {
+      "title": "Follow Same-Origin Doc Links",
+      "type": "boolean",
+      "description": "If enabled, follows same-origin links found in the main content up to maxPages.",
+      "default": false
+    },
+    "sitemapSeed": {
+      "title": "Seed Queue from /sitemap.xml",
+      "type": "boolean",
+      "description": "If enabled, fetches {origin}/sitemap.xml and seeds same-origin documentation URLs up to maxPages.",
+      "default": true
+    },
+    "discoverSpecs": {
+      "title": "Discover llms.txt & OpenAPI Specs",
+      "type": "boolean",
+      "description": "Probe origin for /llms.txt, /llms-full.txt, /openapi.json, /swagger.json, and HTML <link> spec references.",
+      "default": true
+    },
+    "extractTables": {
+      "title": "Extract HTML Tables as Structured JSON",
+      "type": "boolean",
+      "description": "Parse HTML <table> elements into structured headers + row objects.",
+      "default": true
+    },
+    "includeLinks": {
+      "title": "Include Extracted Outbound/Internal Links",
+      "type": "boolean",
+      "description": "Include a deduplicated list of links found in the distilled content.",
+      "default": true
+    },
+    "maxMarkdownChars": {
+      "title": "Max Markdown Characters per Page",
+      "type": "integer",
+      "description": "Truncate distilled Markdown beyond this character budget (0 = unlimited).",
+      "default": 50000,
+      "minimum": 0,
+      "maximum": 500000
+    },
+    "requestTimeoutMs": {
+      "title": "HTTP Request Timeout (ms)",
+      "type": "integer",
+      "description": "Per-request HTTP fetch timeout in milliseconds.",
+      "default": 15000,
+      "minimum": 1000,
+      "maximum": 60000
+    }
+  },
+  "required": ["urls"]
+}

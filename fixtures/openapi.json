@@ -1,0 +1,19 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Acme Agent API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/v1/status": {
+      "get": {
+        "summary": "Service health"
+      }
+    },
+    "/v1/distill": {
+      "post": {
+        "summary": "Distill web page"
+      }
+    }
+  }
+}

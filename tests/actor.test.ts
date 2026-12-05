@@ -1,0 +1,181 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it, vi } from 'vitest';
+import { runActor } from '../src/actor.js';
+import type { FetchLike } from '../src/discovery.js';
+import type { DistilledPage, PageErrorItem, RunSummary } from '../src/types.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const fixturesDir = resolve(__dirname, '../fixtures');
+
+const sampleDocs = readFileSync(resolve(fixturesDir, 'sample-docs.html'), 'utf-8');
+const sampleAuth = readFileSync(resolve(fixturesDir, 'sample-auth.html'), 'utf-8');
+const llmsTxt = readFileSync(resolve(fixturesDir, 'llms.txt'), 'utf-8');
+const openApiJson = readFileSync(resolve(fixturesDir, 'openapi.json'), 'utf-8');
+const sitemapXml = readFileSync(resolve(fixturesDir, 'sitemap.xml'), 'utf-8');
+
+function createFixtureFetch(): FetchLike {
+  const responses: Record<string, { status: number; body: string }> = {
+    'https://docs.acme-agent.test/docs/api': { status: 200, body: sampleDocs },
+    'https://docs.acme-agent.test/docs/auth': { status: 200, body: sampleAuth },
+    'https://docs.acme-agent.test/llms.txt': { status: 200, body: llmsTxt },
+    'https://docs.acme-agent.test/openapi.json': { status: 200, body: openApiJson },
+  };
+
+  return async (url) => {
+    const hit = responses[url];
+    if (!hit) {
+      return { ok: false, status: 404, text: async () => 'Not Found' };
+    }
+    return {
+      ok: hit.status >= 200 && hit.status < 300,
+      status: hit.status,
+      text: async () => hit.body,
+    };
+  };
+}
+
+describe('runActor', () => {
+  it('rejects invalid input (empty urls or non-http scheme)', async () => {
+    await expect(runActor({ urls: [] })).rejects.toThrow();
+    await expect(runActor({ urls: ['ftp://example.com/file'] })).rejects.toThrow();
+  });
+
+  it('distills pages, follows same-origin doc links, deduplicates spec charges, and tracks Actor.charge counts', async () => {
+    const chargeMock = vi.fn(async () => ({}));
+    const pushed: Array<DistilledPage | PageErrorItem> = [];
+    let outputSummary: RunSummary | null = null;
+    let llmsFullMd: string | null = null;
+    let llmsFullOptions: { contentType?: string } | undefined;
+
+    const { items, summary } = await runActor(
+      {
+        urls: ['https://docs.acme-agent.test/docs/api'],
+        maxPages: 5,
+        followDocLinks: true,
+        discoverSpecs: true,
+      },
+      {
+        fetchFn: createFixtureFetch(),
+        chargeClient: { charge: chargeMock },
+        pushData: async (item) => {
+          pushed.push(item);
+        },
+        setValue: async (key, value, options) => {
+          if (key === 'OUTPUT') outputSummary = value as RunSummary;
+          if (key === 'LLMS_FULL.md') {
+            llmsFullMd = value as string;
+            llmsFullOptions = options;
+          }
+        },
+      },
+    );
+
+    expect(pushed).toHaveLength(items.length);
+    expect(outputSummary).toEqual(summary);
+    expect(llmsFullOptions).toEqual({ contentType: 'text/markdown' });
+    expect(llmsFullMd).toContain('# Distilled Documentation Bundle (LLMS_FULL.md)');
+    expect(llmsFullMd).toContain('## Table of Contents');
+    expect(llmsFullMd).toContain('https://docs.acme-agent.test/docs/api');
+    expect(llmsFullMd).toContain('https://docs.acme-agent.test/docs/auth');
+    expect(llmsFullMd).toContain('Estimated Total Tokens:');
+
+    // 2 pages processed (/docs/api + /docs/auth), 2 specs (/llms.txt + /openapi.json), 0 failures
+    expect(summary.pagesProcessed).toBe(2);
+    expect(summary.pagesFailed).toBe(0);
+    expect(summary.specsDiscovered).toBe(2);
+
+    // Verify Actor.charge was called with exact event names and counts
+    expect(chargeMock).toHaveBeenCalledWith({ eventName: 'actor-start', count: 1 });
+    expect(chargeMock).toHaveBeenCalledWith({ eventName: 'spec-discovered', count: 2 });
+    expect(chargeMock).toHaveBeenCalledWith({ eventName: 'page-distilled', count: 1 });
+    expect(summary.charges.every((c) => c.mode === 'apify')).toBe(true);
+    expect(summary.totalChargedUsd).toBeGreaterThan(0.02);
+  });
+
+  it('falls back cleanly to local-fallback charging when Actor.charge throws outside Apify cloud', async () => {
+    const failingCharge = vi.fn(async () => {
+      throw new Error('Not running on Apify platform');
+    });
+
+    const { items, summary } = await runActor(
+      {
+        urls: ['https://docs.acme-agent.test/docs/api', 'https://docs.acme-agent.test/missing'],
+        maxPages: 5,
+        followDocLinks: false,
+        discoverSpecs: false,
+      },
+      {
+        fetchFn: createFixtureFetch(),
+        chargeClient: { charge: failingCharge },
+        pushData: async () => {},
+        setValue: async () => {},
+      },
+    );
+
+    expect(items).toHaveLength(2);
+    expect(summary.pagesProcessed).toBe(1);
+    expect(summary.pagesFailed).toBe(1);
+    expect(summary.charges.every((c) => c.mode === 'local-fallback')).toBe(true);
+    // 1 actor-start ($0.002) + 1 page-distilled ($0.005) = $0.007 (failed 404 page is NOT charged!)
+    expect(summary.totalChargedUsd).toBe(0.007);
+  });
+
+  it('seeds same-origin URLs from sitemap.xml when sitemapSeed is enabled and respects maxPages', async () => {
+    const requestedUrls: string[] = [];
+    const baseFetch = createFixtureFetch();
+    const sitemapFetch: FetchLike = async (url, init) => {
+      requestedUrls.push(url);
+      if (url === 'https://docs.acme-agent.test/sitemap.xml') {
+        return { ok: true, status: 200, text: async () => sitemapXml };
+      }
+      return baseFetch(url, init);
+    };
+
+    // followDocLinks is false, so /docs/auth is ONLY reached via sitemap.xml seeding
+    const { items, summary } = await runActor(
+      {
+        urls: ['https://docs.acme-agent.test/docs/api'],
+        maxPages: 5,
+        followDocLinks: false,
+        sitemapSeed: true,
+        discoverSpecs: false,
+      },
+      {
+        fetchFn: sitemapFetch,
+        chargeClient: { charge: async () => ({}) },
+        pushData: async () => {},
+        setValue: async () => {},
+      },
+    );
+
+    expect(requestedUrls).toContain('https://docs.acme-agent.test/sitemap.xml');
+    expect(requestedUrls).not.toContain('https://other-origin.test/docs/external');
+    expect(summary.pagesProcessed).toBe(2);
+    expect(items.map((i) => i.url)).toEqual([
+      'https://docs.acme-agent.test/docs/api',
+      'https://docs.acme-agent.test/docs/auth',
+    ]);
+
+    // When sitemapSeed is false, sitemap.xml should not be fetched
+    requestedUrls.length = 0;
+    const disabledRes = await runActor(
+      {
+        urls: ['https://docs.acme-agent.test/docs/api'],
+        maxPages: 5,
+        followDocLinks: false,
+        sitemapSeed: false,
+        discoverSpecs: false,
+      },
+      {
+        fetchFn: sitemapFetch,
+        chargeClient: { charge: async () => ({}) },
+        pushData: async () => {},
+        setValue: async () => {},
+      },
+    );
+    expect(requestedUrls).not.toContain('https://docs.acme-agent.test/sitemap.xml');
+    expect(disabledRes.summary.pagesProcessed).toBe(1);
+  });
+});

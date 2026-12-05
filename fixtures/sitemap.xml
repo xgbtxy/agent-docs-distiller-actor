@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://docs.acme-agent.test/docs/api</loc>
+  </url>
+  <url>
+    <loc>https://docs.acme-agent.test/docs/auth</loc>
+  </url>
+  <url>
+    <loc>https://other-origin.test/docs/external</loc>
+  </url>
+  <url>
+    <loc>https://docs.acme-agent.test/assets/logo.png</loc>
+  </url>
+</urlset>

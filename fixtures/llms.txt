@@ -1,0 +1,10 @@
+# Acme Agent Docs
+
+> Machine-readable documentation index for AI agents.
+
+## Core Guides
+- [API Overview](https://docs.acme-agent.test/docs/api): Main REST and MCP guide
+- [Authentication](https://docs.acme-agent.test/docs/auth): x402 and API key setup
+
+## Specs
+- [OpenAPI Spec](https://docs.acme-agent.test/openapi.json): Full OpenAPI 3.1 schema
