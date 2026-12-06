@@ -7,65 +7,82 @@
     "urls": {
       "title": "Target URLs",
       "type": "array",
-      "description": "List of public HTTP/HTTPS URLs to distill into clean Markdown and structured JSON.",
+      "description": "List of public HTTP/HTTPS URLs (documentation pages, API references, or product sites) to distill into clean Markdown and structured JSON.",
       "editor": "stringList",
       "prefill": ["https://docs.apify.com/platform/actors"],
       "minItems": 1,
-      "maxItems": 100
+      "maxItems": 100,
+      "sectionCaption": "Target & Crawl Scope",
+      "sectionDescription": "Seed URLs and optional same-origin discovery settings."
     },
     "maxPages": {
       "title": "Max Pages",
       "type": "integer",
-      "description": "Maximum number of pages to process (including discovered same-origin doc links when followDocLinks is true).",
+      "editor": "number",
+      "description": "Maximum number of pages to process (including discovered same-origin URLs when sitemapSeed or followDocLinks is enabled).",
       "default": 10,
       "minimum": 1,
-      "maximum": 200
-    },
-    "followDocLinks": {
-      "title": "Follow Same-Origin Doc Links",
-      "type": "boolean",
-      "description": "If enabled, follows same-origin links found in the main content up to maxPages.",
-      "default": false
+      "maximum": 200,
+      "unit": "pages"
     },
     "sitemapSeed": {
       "title": "Seed Queue from /sitemap.xml",
       "type": "boolean",
-      "description": "If enabled, fetches {origin}/sitemap.xml and seeds same-origin documentation URLs up to maxPages.",
+      "editor": "checkbox",
+      "description": "Fetch {origin}/sitemap.xml and enqueue same-origin documentation URLs up to maxPages.",
       "default": true
+    },
+    "followDocLinks": {
+      "title": "Follow Same-Origin Doc Links",
+      "type": "boolean",
+      "editor": "checkbox",
+      "description": "Follow same-origin documentation links extracted from main content up to maxPages.",
+      "default": false
     },
     "discoverSpecs": {
       "title": "Discover llms.txt & OpenAPI Specs",
       "type": "boolean",
-      "description": "Probe origin for /llms.txt, /llms-full.txt, /openapi.json, /swagger.json, and HTML <link> spec references.",
-      "default": true
+      "editor": "checkbox",
+      "description": "Probe each target origin for /llms.txt, /llms-full.txt, /openapi.json, /swagger.json, and HTML <link> spec references.",
+      "default": true,
+      "sectionCaption": "Extraction & Spec Discovery",
+      "sectionDescription": "Choose which structured signals to extract from each page."
     },
     "extractTables": {
       "title": "Extract HTML Tables as Structured JSON",
       "type": "boolean",
-      "description": "Parse HTML <table> elements into structured headers + row objects.",
+      "editor": "checkbox",
+      "description": "Parse HTML <table> elements (pricing matrices, API parameters, rate limits) into structured { headers, rows } JSON objects.",
       "default": true
     },
     "includeLinks": {
       "title": "Include Extracted Outbound/Internal Links",
       "type": "boolean",
-      "description": "Include a deduplicated list of links found in the distilled content.",
+      "editor": "checkbox",
+      "description": "Include a deduplicated list of HTTP/HTTPS links discovered inside the distilled content.",
       "default": true
     },
     "maxMarkdownChars": {
       "title": "Max Markdown Characters per Page",
       "type": "integer",
-      "description": "Truncate distilled Markdown beyond this character budget (0 = unlimited).",
+      "editor": "number",
+      "description": "Truncate distilled Markdown beyond this character budget to protect LLM context windows (0 = unlimited).",
       "default": 50000,
       "minimum": 0,
-      "maximum": 500000
+      "maximum": 500000,
+      "unit": "chars",
+      "sectionCaption": "Budget & Network",
+      "sectionDescription": "Context-size caps and per-request HTTP timeouts."
     },
     "requestTimeoutMs": {
-      "title": "HTTP Request Timeout (ms)",
+      "title": "HTTP Request Timeout",
       "type": "integer",
+      "editor": "number",
       "description": "Per-request HTTP fetch timeout in milliseconds.",
       "default": 15000,
       "minimum": 1000,
-      "maximum": 60000
+      "maximum": 60000,
+      "unit": "ms"
     }
   },
   "required": ["urls"]

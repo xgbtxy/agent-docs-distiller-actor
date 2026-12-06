@@ -1,6 +1,7 @@
 {
   "actorOutputSchemaVersion": 1,
   "title": "Agent-Ready Web & Docs Distiller Output",
+  "description": "Structured dataset items, Pay-Per-Event run summary, and a combined LLMS_FULL.md RAG bundle.",
   "type": "object",
   "properties": {
     "distilledPages": {

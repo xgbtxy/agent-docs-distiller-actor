@@ -1,23 +1,17 @@
-[
-  {
-    "actor-start": {
-      "eventTitle": "Actor Run Initialized",
-      "eventDescription": "Charged once per Actor run for input validation and session setup.",
-      "eventPriceUsd": 0.002
-    }
+{
+  "actor-start": {
+    "eventTitle": "Actor Run Initialized",
+    "eventDescription": "Charged once per Actor run for input validation and session setup.",
+    "eventPriceUsd": 0.002
   },
-  {
-    "page-distilled": {
-      "eventTitle": "Page Distilled to Markdown & JSON",
-      "eventDescription": "Charged once per public web or documentation page successfully distilled into clean Markdown, headings, metadata, and structured tables.",
-      "eventPriceUsd": 0.005
-    }
+  "page-distilled": {
+    "eventTitle": "Page Distilled to Markdown & JSON",
+    "eventDescription": "Charged once per public web or documentation page successfully distilled into clean Markdown, headings, metadata, and structured tables.",
+    "eventPriceUsd": 0.005
   },
-  {
-    "spec-discovered": {
-      "eventTitle": "llms.txt or OpenAPI Spec Discovered",
-      "eventDescription": "Charged once per unique llms.txt, llms-full.txt, or OpenAPI/Swagger specification discovered and parsed for the target origin.",
-      "eventPriceUsd": 0.01
-    }
+  "spec-discovered": {
+    "eventTitle": "llms.txt or OpenAPI Spec Discovered",
+    "eventDescription": "Charged once per unique llms.txt, llms-full.txt, or OpenAPI/Swagger specification discovered and parsed for the target origin.",
+    "eventPriceUsd": 0.01
   }
-]
+}

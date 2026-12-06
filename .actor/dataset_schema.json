@@ -3,67 +3,100 @@
   "title": "Distilled Web & Docs Pages",
   "description": "Structured LLM-ready Markdown, extracted HTML tables, metadata, and discovered llms.txt / OpenAPI specs.",
   "fields": {
-    "url": {
-      "type": "string",
-      "title": "Source URL",
-      "description": "The fetched public URL.",
-      "example": "https://example.com/docs/api"
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "title": "Source URL",
+        "description": "The fetched public URL.",
+        "example": "https://docs.example.com/api"
+      },
+      "statusCode": {
+        "type": "integer",
+        "title": "HTTP Status Code",
+        "description": "HTTP response status code returned by the origin.",
+        "example": 200
+      },
+      "title": {
+        "type": "string",
+        "title": "Page Title",
+        "description": "Extracted HTML <title>, OpenGraph title, or primary H1.",
+        "example": "API Reference"
+      },
+      "description": {
+        "type": "string",
+        "title": "Meta Description",
+        "description": "Meta description or OpenGraph description.",
+        "example": "REST and MCP endpoints for developer automation."
+      },
+      "markdown": {
+        "type": "string",
+        "title": "Clean Markdown",
+        "description": "Boilerplate-free LLM-ready Markdown content.",
+        "example": "# API Reference\n\nAuthenticate with Bearer tokens or x402."
+      },
+      "estimatedTokens": {
+        "type": "integer",
+        "title": "Estimated Tokens",
+        "description": "Approximate LLM token count (~4 chars/token) for context budgeting.",
+        "example": 842
+      },
+      "truncated": {
+        "type": "boolean",
+        "title": "Truncated",
+        "description": "Whether the Markdown was truncated to fit maxMarkdownChars.",
+        "example": false
+      },
+      "headings": {
+        "type": "array",
+        "title": "Heading Outline",
+        "description": "Ordered list of headings (level + text) for rapid agent navigation."
+      },
+      "tables": {
+        "type": "array",
+        "title": "Structured Tables",
+        "description": "Extracted HTML tables with headers and row objects."
+      },
+      "links": {
+        "type": "array",
+        "title": "Extracted Links",
+        "description": "Deduplicated list of HTTP/HTTPS links found in the main content."
+      },
+      "jsonLdTypes": {
+        "type": "array",
+        "title": "JSON-LD @type List",
+        "description": "Schema.org @type values extracted from embedded JSON-LD scripts."
+      },
+      "discoveredSpecs": {
+        "type": "array",
+        "title": "Discovered Agent/API Specs",
+        "description": "Discovered llms.txt, llms-full.txt, and OpenAPI/Swagger specifications."
+      },
+      "error": {
+        "type": "string",
+        "title": "Error Message",
+        "description": "Present only when fetching the URL failed (never charged page-distilled)."
+      },
+      "fetchedAt": {
+        "type": "string",
+        "title": "Fetched Timestamp (ISO 8601)",
+        "description": "UTC timestamp when the page was distilled.",
+        "example": "2026-12-06T12:00:00.000Z"
+      }
     },
-    "title": {
-      "type": "string",
-      "title": "Page Title",
-      "description": "Extracted HTML <title> or primary H1.",
-      "example": "API Reference"
-    },
-    "description": {
-      "type": "string",
-      "title": "Meta Description",
-      "description": "Meta description or OpenGraph description.",
-      "example": "REST and MCP endpoints for developer automation."
-    },
-    "markdown": {
-      "type": "string",
-      "title": "Clean Markdown",
-      "description": "Boilerplate-free LLM-ready Markdown content."
-    },
-    "estimatedTokens": {
-      "type": "integer",
-      "title": "Estimated Tokens",
-      "description": "Approximate LLM token count (~4 chars/token) for context budgeting.",
-      "example": 842
-    },
-    "headings": {
-      "type": "array",
-      "title": "Heading Outline",
-      "description": "Ordered list of headings (level + text) for rapid agent navigation."
-    },
-    "tables": {
-      "type": "array",
-      "title": "Structured Tables",
-      "description": "Extracted HTML tables with headers and row objects."
-    },
-    "discoveredSpecs": {
-      "type": "array",
-      "title": "Discovered Agent/API Specs",
-      "description": "Discovered llms.txt, llms-full.txt, and OpenAPI/Swagger specifications."
-    },
-    "fetchedAt": {
-      "type": "string",
-      "title": "Fetched Timestamp (ISO 8601)",
-      "description": "UTC timestamp when the page was distilled.",
-      "example": "2026-12-05T14:00:00.000Z"
-    }
+    "required": ["url", "fetchedAt"]
   },
   "views": {
     "overview": {
       "title": "Overview",
       "transformation": {
-        "fields": ["url", "title", "estimatedTokens", "fetchedAt"]
+        "fields": ["url", "statusCode", "title", "estimatedTokens", "fetchedAt"]
       },
       "display": {
         "component": "table",
         "properties": {
           "url": { "label": "URL", "format": "link" },
+          "statusCode": { "label": "HTTP", "format": "number" },
           "title": { "label": "Title", "format": "text" },
           "estimatedTokens": { "label": "Est. Tokens", "format": "number" },
           "fetchedAt": { "label": "Fetched At", "format": "date" }

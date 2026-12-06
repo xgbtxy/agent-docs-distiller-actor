@@ -59,6 +59,7 @@ async function main() {
     },
     {
       fetchFn: fixtureFetch,
+      chargeClient: { charge: async () => ({}) },
       pushData: async (item) => {
         pushed.push(item);
       },
