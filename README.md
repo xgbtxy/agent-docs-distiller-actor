@@ -222,6 +222,24 @@ curl "https://api.apify.com/v2/key-value-stores/<STORE_ID>/records/LLMS_FULL.md?
 
 ---
 
+## Apify Console Quick-Publish Reference
+
+Use the exact values below when importing this repository from Git in Apify Console and publishing to Apify Store:
+
+| Apify Console Field | Copy-Paste Value |
+| :--- | :--- |
+| **GitHub Repository URL** | `https://github.com/xgbtxy/agent-docs-distiller-actor` |
+| **Actor Name** | `agent-docs-distiller` |
+| **Title** | `Agent-Ready Web & Docs Distiller (Markdown, Tables, llms.txt & OpenAPI)` |
+| **SEO Description** | `Fast, browserless Pay-Per-Event (PPE) Actor for AI Agents & MCP workflows. Converts public web pages and developer docs into clean LLM-ready Markdown, structured JSON tables, metadata, and automatically discovers llms.txt & OpenAPI specs.` |
+| **Categories** | `AI`, `DEVELOPER_TOOLS`, `AUTOMATION` |
+| **Pricing Model** | `Pay-Per-Event (PPE)` (`.actor/pay_per_event.json`) |
+| **PPE Event 1** | `actor-start` — `$0.002` *(Actor Run Initialized)* |
+| **PPE Event 2** | `page-distilled` — `$0.005` *(Page Distilled to Markdown & JSON)* |
+| **PPE Event 3** | `spec-discovered` — `$0.01` *(llms.txt or OpenAPI Spec Discovered)* |
+
+---
+
 ## Local Development & Verification
 
 ```bash
