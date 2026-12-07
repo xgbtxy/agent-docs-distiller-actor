@@ -36,7 +36,7 @@ describe('Apify metadata & schema compliance', () => {
 
   it('uses valid JSON Schema object structure for dataset_schema.json fields', () => {
     const ds = readJson('.actor/dataset_schema.json');
-    expect(ds.actorDatasetSchemaVersion).toBe(1);
+    expect(ds.actorSpecification).toBe(1);
     expect(ds.fields.type).toBe('object');
     expect(ds.fields.properties).toBeDefined();
     expect(ds.fields.properties.url.type).toBe('string');
