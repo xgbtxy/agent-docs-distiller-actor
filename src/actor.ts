@@ -2,6 +2,7 @@ import { Actor } from 'apify';
 import { ChargeTracker, type ChargeClient } from './charging.js';
 import { discoverSpecsForOrigin, fetchSitemapSeedUrls, type FetchLike } from './discovery.js';
 import { distillHtml } from './distiller.js';
+import { safeFetch, ssrfViolation, type UrlGuard } from './ssrf.js';
 import {
   ActorInputSchema,
   type DiscoveredSpec,
@@ -13,6 +14,7 @@ import {
 
 export interface ActorDeps {
   fetchFn?: FetchLike;
+  guard?: UrlGuard;
   chargeClient?: ChargeClient;
   pushData?: (item: DistilledPage | PageErrorItem) => Promise<void>;
   setValue?: (
@@ -65,6 +67,7 @@ export function buildLlmsFullMarkdown(pages: DistilledPage[]): string {
 const defaultFetch: FetchLike = async (url, init) => {
   const res = await fetch(url, {
     signal: init?.signal,
+    redirect: init?.redirect ?? 'manual',
     headers: {
       'user-agent': 'Apify-Agent-Docs-Distiller/1.0 (+https://apify.com)',
       accept: 'text/html,application/json,text/plain;q=0.9,*/*;q=0.8',
@@ -73,25 +76,10 @@ const defaultFetch: FetchLike = async (url, init) => {
   return {
     ok: res.ok,
     status: res.status,
+    headers: res.headers,
     text: () => res.text(),
   };
 };
-
-async function fetchWithTimeout(
-  url: string,
-  fetchFn: FetchLike,
-  timeoutMs: number,
-): Promise<{ ok: boolean; status: number; body: string }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetchFn(url, { signal: controller.signal });
-    const body = await res.text();
-    return { ok: res.ok, status: res.status, body };
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /**
  * Core Actor workflow: validates input, charges actor-start, fetches & distills pages
@@ -104,6 +92,7 @@ export async function runActor(rawInput: RawActorInput | unknown, deps: ActorDep
 }> {
   const input = ActorInputSchema.parse(rawInput);
   const fetchFn = deps.fetchFn ?? defaultFetch;
+  const guard = deps.guard ?? ssrfViolation;
   const tracker = new ChargeTracker(deps.chargeClient);
   const pushData = deps.pushData ?? (async (item) => Actor.pushData(item));
   const setValue =
@@ -118,6 +107,7 @@ export async function runActor(rawInput: RawActorInput | unknown, deps: ActorDep
   if (input.sitemapSeed) {
     for (const seedUrl of input.urls) {
       if (queue.length >= input.maxPages) break;
+      if (await guard(seedUrl)) continue;
       const origin = new URL(seedUrl).origin;
       if (seededOrigins.has(origin)) continue;
       seededOrigins.add(origin);
@@ -130,6 +120,7 @@ export async function runActor(rawInput: RawActorInput | unknown, deps: ActorDep
         fetchFn,
         input.requestTimeoutMs,
         input.maxPages,
+        guard,
       );
       for (const candidate of sitemapUrls) {
         if (queue.length >= input.maxPages) break;
@@ -152,7 +143,12 @@ export async function runActor(rawInput: RawActorInput | unknown, deps: ActorDep
     visited.add(url);
 
     try {
-      const { ok, status, body } = await fetchWithTimeout(url, fetchFn, input.requestTimeoutMs);
+      const { ok, status, body, finalUrl } = await safeFetch(
+        url,
+        fetchFn,
+        input.requestTimeoutMs,
+        guard,
+      );
       if (!ok) {
         pagesFailed += 1;
         const errItem: PageErrorItem = {
@@ -166,7 +162,7 @@ export async function runActor(rawInput: RawActorInput | unknown, deps: ActorDep
         continue;
       }
 
-      const distilled = distillHtml(body, url, {
+      const distilled = distillHtml(body, finalUrl, {
         extractTables: input.extractTables,
         includeLinks: input.includeLinks,
         maxMarkdownChars: input.maxMarkdownChars,
@@ -174,13 +170,14 @@ export async function runActor(rawInput: RawActorInput | unknown, deps: ActorDep
 
       let discoveredSpecs: DiscoveredSpec[] = [];
       if (input.discoverSpecs) {
-        const origin = new URL(url).origin;
+        const origin = new URL(finalUrl).origin;
         if (!originSpecsCache.has(origin)) {
           const specs = await discoverSpecsForOrigin(
             origin,
             distilled.candidateSpecUrls,
             fetchFn,
             input.requestTimeoutMs,
+            guard,
           );
           originSpecsCache.set(origin, specs);
           const newlyFound = specs.filter((s) => !chargedSpecUrls.has(s.url));

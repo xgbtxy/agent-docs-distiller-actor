@@ -15,6 +15,7 @@ Built for **AI coding assistants, RAG pipelines, Apify MCP (`mcp.apify.com`), an
 - **Automatic `llms.txt` & OpenAPI Discovery**: Probes target origins for `/llms.txt`, `/llms-full.txt`, `/openapi.json`, `/swagger.json`, and HTML `<link>` / `<a>` spec references, returning spec versions, endpoint counts, and link summaries.
 - **Sitemap & Doc-Link Crawling**: Optionally seeds the queue from `{origin}/sitemap.xml` (`sitemapSeed: true`) and follows same-origin documentation links (`followDocLinks: true`) up to `maxPages`.
 - **Single-File RAG Bundle (`LLMS_FULL.md`)**: Every run synthesizes all distilled pages into a ready-to-embed `LLMS_FULL.md` file with a Table of Contents and token estimates.
+- **Strict SSRF & Redirect Protection**: Blocks `localhost`, loopback (`127.0.0.0/8`, `::1`), RFC 1918 private ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), link-local/cloud metadata (`169.254.0.0/16`, `fe80::/10`), IPv6 ULA (`fc00::/7`), unspecified `0.0.0.0`, non-`http:`/`https:` schemes, DNS rebinding, and redirects to internal hosts — without charging `page-distilled`.
 
 ---
 

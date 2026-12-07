@@ -1,10 +1,7 @@
+import { safeFetch, ssrfViolation, type SafeFetchLike, type UrlGuard } from './ssrf.js';
 import type { DiscoveredSpec, SpecType } from './types.js';
 
-export type FetchLike = (url: string, init?: { signal?: AbortSignal }) => Promise<{
-  ok: boolean;
-  status: number;
-  text: () => Promise<string>;
-}>;
+export type FetchLike = SafeFetchLike;
 
 const DEFAULT_PROBE_PATHS: Array<{ path: string; type: SpecType }> = [
   { path: '/llms.txt', type: 'llms.txt' },
@@ -78,6 +75,7 @@ export async function discoverSpecsForOrigin(
   candidateUrls: string[],
   fetchFn: FetchLike,
   timeoutMs: number,
+  guard: UrlGuard = ssrfViolation,
 ): Promise<DiscoveredSpec[]> {
   const probeTargets = new Map<string, SpecType>();
   for (const item of DEFAULT_PROBE_PATHS) {
@@ -93,23 +91,18 @@ export async function discoverSpecsForOrigin(
 
   await Promise.all(
     [...probeTargets.entries()].map(async ([targetUrl, type]) => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const res = await fetchFn(targetUrl, { signal: controller.signal });
+        const res = await safeFetch(targetUrl, fetchFn, timeoutMs, guard);
         if (!res.ok) return;
-        const body = await res.text();
         const spec =
           type === 'openapi'
-            ? parseOpenApiJson(targetUrl, body)
-            : parseLlmsTxt(targetUrl, type, body);
+            ? parseOpenApiJson(targetUrl, res.body)
+            : parseLlmsTxt(targetUrl, type, res.body);
         if (spec) {
           discovered.push(spec);
         }
       } catch {
-        // Probe failures are expected for missing optional spec endpoints
-      } finally {
-        clearTimeout(timer);
+        // Probe failures or SSRF-blocked external references are skipped
       }
     }),
   );
@@ -161,18 +154,14 @@ export async function fetchSitemapSeedUrls(
   fetchFn: FetchLike,
   timeoutMs: number,
   maxUrls: number,
+  guard: UrlGuard = ssrfViolation,
 ): Promise<string[]> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetchFn(`${origin}/sitemap.xml`, { signal: controller.signal });
+    const res = await safeFetch(`${origin}/sitemap.xml`, fetchFn, timeoutMs, guard);
     if (!res.ok) return [];
-    const body = await res.text();
-    return parseSitemapUrls(body, origin, maxUrls);
+    return parseSitemapUrls(res.body, origin, maxUrls);
   } catch {
-    // Missing or unreachable sitemap.xml is non-fatal
+    // Missing, unreachable, or SSRF-blocked sitemap.xml is non-fatal
     return [];
-  } finally {
-    clearTimeout(timer);
   }
 }
