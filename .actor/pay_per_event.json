@@ -1,7 +1,7 @@
 {
   "actor-start": {
     "eventTitle": "Actor Run Initialized",
-    "eventDescription": "Charged once per Actor run for input validation and session setup.",
+    "eventDescription": "Charged once per batch Actor run or valid Standby MCP tool call for input validation and session setup.",
     "eventPriceUsd": 0.002
   },
   "page-distilled": {

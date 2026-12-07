@@ -2,7 +2,7 @@
   "actorSpecification": 1,
   "name": "agent-docs-distiller",
   "title": "Agent Docs Distiller (Markdown, Tables, llms.txt & OpenAPI)",
-  "description": "Fast, browserless Pay-Per-Event (PPE) Actor for AI Agents & MCP workflows. Converts public web pages and developer docs into clean LLM-ready Markdown, structured JSON tables, metadata, and automatically discovers llms.txt & OpenAPI specs.",
+  "description": "Browserless Pay-Per-Event Actor & Standby MCP server for AI agents & x402 workflows. Converts public web pages and docs into clean LLM-ready Markdown, RAG bundles, JSON tables, and automatically discovers llms.txt & OpenAPI specs.",
   "version": "1.1",
   "buildTag": "latest",
   "usesStandbyMode": true,
