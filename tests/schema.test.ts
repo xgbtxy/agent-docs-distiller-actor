@@ -10,9 +10,14 @@ const rootDir = resolve(__dirname, '..');
 const readJson = (rel: string) => JSON.parse(readFileSync(resolve(rootDir, rel), 'utf-8'));
 
 describe('Apify metadata & schema compliance', () => {
-  it('validates actor.json references and memory bounds', () => {
+  it('validates actor.json references, Standby MCP settings, and memory bounds', () => {
     const actor = readJson('.actor/actor.json');
     expect(actor.actorSpecification).toBe(1);
+    expect(actor.name).toBe('agent-docs-distiller');
+    expect(actor.version).toBe('1.1');
+    expect(actor.title.length).toBeLessThanOrEqual(65);
+    expect(actor.usesStandbyMode).toBe(true);
+    expect(actor.webServerMcpPath).toBe('/mcp');
     expect(actor.minMemoryMbytes).toBeGreaterThanOrEqual(128);
     expect(actor.maxMemoryMbytes).toBeLessThanOrEqual(512);
     expect(actor.input).toBe('./input_schema.json');

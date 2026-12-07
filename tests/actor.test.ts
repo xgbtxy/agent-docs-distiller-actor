@@ -178,4 +178,34 @@ describe('runActor', () => {
     expect(requestedUrls).not.toContain('https://docs.acme-agent.test/sitemap.xml');
     expect(disabledRes.summary.pagesProcessed).toBe(1);
   });
+
+  it('enforces maxTotalChargeUsd spend cap across pages and spec discovery', async () => {
+    const chargeMock = vi.fn(async () => ({}));
+
+    // Cap at $0.007 => affords actor-start ($0.002) + 1 page-distilled ($0.005), stops before 2nd page & skips $0.01 specs
+    const capped = await runActor(
+      {
+        urls: [
+          'https://docs.acme-agent.test/docs/api',
+          'https://docs.acme-agent.test/docs/auth',
+        ],
+        maxPages: 5,
+        sitemapSeed: false,
+        followDocLinks: true,
+        discoverSpecs: true,
+        maxTotalChargeUsd: 0.007,
+      },
+      {
+        fetchFn: createFixtureFetch(),
+        chargeClient: { charge: chargeMock },
+        pushData: async () => {},
+        setValue: async () => {},
+      },
+    );
+
+    expect(capped.summary.pagesProcessed).toBe(1);
+    expect(capped.summary.specsDiscovered).toBe(0);
+    expect(capped.summary.totalChargedUsd).toBe(0.007);
+    expect(capped.summary.totalChargedUsd).toBeLessThanOrEqual(0.007);
+  });
 });

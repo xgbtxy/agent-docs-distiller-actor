@@ -83,6 +83,15 @@
       "minimum": 1000,
       "maximum": 60000,
       "unit": "ms"
+    },
+    "maxTotalChargeUsd": {
+      "title": "Max Total Charge (USD Spend Cap)",
+      "type": "number",
+      "editor": "number",
+      "description": "Optional Pay-Per-Event / MCP / x402 spend cap in USD per run or request (0 = unlimited). When set > 0, stops distilling additional pages or charging additional specs once total charges would exceed this budget.",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 100
     }
   },
   "required": ["urls"]

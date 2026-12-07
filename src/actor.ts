@@ -1,5 +1,5 @@
 import { Actor } from 'apify';
-import { ChargeTracker, type ChargeClient } from './charging.js';
+import { ChargeTracker, PPE_PRICES_USD, type ChargeClient } from './charging.js';
 import { discoverSpecsForOrigin, fetchSitemapSeedUrls, type FetchLike } from './discovery.js';
 import { distillHtml } from './distiller.js';
 import { safeFetch, ssrfViolation, type UrlGuard } from './ssrf.js';
@@ -64,12 +64,12 @@ export function buildLlmsFullMarkdown(pages: DistilledPage[]): string {
   return lines.join('\n').trimEnd() + '\n';
 }
 
-const defaultFetch: FetchLike = async (url, init) => {
+export const defaultFetch: FetchLike = async (url, init) => {
   const res = await fetch(url, {
     signal: init?.signal,
     redirect: init?.redirect ?? 'manual',
     headers: {
-      'user-agent': 'Apify-Agent-Docs-Distiller/1.0 (+https://apify.com)',
+      'user-agent': 'Apify-Agent-Docs-Distiller/1.1 (+https://apify.com)',
       accept: 'text/html,application/json,text/plain;q=0.9,*/*;q=0.8',
     },
   });
@@ -83,8 +83,8 @@ const defaultFetch: FetchLike = async (url, init) => {
 
 /**
  * Core Actor workflow: validates input, charges actor-start, fetches & distills pages
- * up to maxPages, discovers llms.txt & OpenAPI specs per origin, charges PPE events,
- * and persists dataset items + OUTPUT run summary.
+ * up to maxPages (and optional maxTotalChargeUsd spend cap), discovers llms.txt & OpenAPI
+ * specs per origin, charges PPE events, and persists dataset items + OUTPUT run summary.
  */
 export async function runActor(rawInput: RawActorInput | unknown, deps: ActorDeps = {}): Promise<{
   items: Array<DistilledPage | PageErrorItem>;
@@ -98,13 +98,21 @@ export async function runActor(rawInput: RawActorInput | unknown, deps: ActorDep
   const setValue =
     deps.setValue ?? (async (key, value, options) => Actor.setValue(key, value, options));
 
-  await tracker.safeCharge('actor-start', 1);
+  const spendCapUsd = input.maxTotalChargeUsd > 0 ? input.maxTotalChargeUsd : undefined;
+  const canAfford = (nextEventPriceUsd: number): boolean => {
+    if (spendCapUsd === undefined) return true;
+    return Number((tracker.getTotalChargedUsd() + nextEventPriceUsd).toFixed(6)) <= spendCapUsd + 1e-9;
+  };
 
-  const queue: string[] = [...new Set(input.urls)];
+  if (canAfford(PPE_PRICES_USD['actor-start'])) {
+    await tracker.safeCharge('actor-start', 1);
+  }
+
+  const queue: string[] = canAfford(PPE_PRICES_USD['page-distilled']) ? [...new Set(input.urls)] : [];
   const visited = new Set<string>();
   const seededOrigins = new Set<string>();
 
-  if (input.sitemapSeed) {
+  if (input.sitemapSeed && queue.length > 0) {
     for (const seedUrl of input.urls) {
       if (queue.length >= input.maxPages) break;
       if (await guard(seedUrl)) continue;
@@ -137,7 +145,11 @@ export async function runActor(rawInput: RawActorInput | unknown, deps: ActorDep
   let pagesProcessed = 0;
   let pagesFailed = 0;
 
-  while (queue.length > 0 && pagesProcessed + pagesFailed < input.maxPages) {
+  while (
+    queue.length > 0 &&
+    pagesProcessed + pagesFailed < input.maxPages &&
+    canAfford(PPE_PRICES_USD['page-distilled'])
+  ) {
     const url = queue.shift()!;
     if (visited.has(url)) continue;
     visited.add(url);
@@ -172,18 +184,48 @@ export async function runActor(rawInput: RawActorInput | unknown, deps: ActorDep
       if (input.discoverSpecs) {
         const origin = new URL(finalUrl).origin;
         if (!originSpecsCache.has(origin)) {
-          const specs = await discoverSpecsForOrigin(
-            origin,
-            distilled.candidateSpecUrls,
-            fetchFn,
-            input.requestTimeoutMs,
-            guard,
-          );
-          originSpecsCache.set(origin, specs);
-          const newlyFound = specs.filter((s) => !chargedSpecUrls.has(s.url));
-          if (newlyFound.length > 0) {
-            for (const s of newlyFound) chargedSpecUrls.add(s.url);
-            await tracker.safeCharge('spec-discovered', newlyFound.length);
+          // Reserve the current page-distilled fee so spec charges never push totalChargedUsd over maxTotalChargeUsd
+          const maxAffordableSpecs =
+            spendCapUsd === undefined
+              ? Number.POSITIVE_INFINITY
+              : Math.max(
+                  0,
+                  Math.floor(
+                    (Number(
+                      (
+                        spendCapUsd -
+                        tracker.getTotalChargedUsd() -
+                        PPE_PRICES_USD['page-distilled']
+                      ).toFixed(6),
+                    ) +
+                      1e-9) /
+                      PPE_PRICES_USD['spec-discovered'],
+                  ),
+                );
+
+          if (maxAffordableSpecs > 0) {
+            const rawSpecs = await discoverSpecsForOrigin(
+              origin,
+              distilled.candidateSpecUrls,
+              fetchFn,
+              input.requestTimeoutMs,
+              guard,
+            );
+            const newlyFound = rawSpecs.filter((s) => !chargedSpecUrls.has(s.url));
+            const affordableNewlyFound = Number.isFinite(maxAffordableSpecs)
+              ? newlyFound.slice(0, maxAffordableSpecs)
+              : newlyFound;
+            const allowedUrls = new Set([
+              ...chargedSpecUrls,
+              ...affordableNewlyFound.map((s) => s.url),
+            ]);
+            const retainedSpecs = rawSpecs.filter((s) => allowedUrls.has(s.url));
+            originSpecsCache.set(origin, retainedSpecs);
+
+            if (affordableNewlyFound.length > 0) {
+              for (const s of affordableNewlyFound) chargedSpecUrls.add(s.url);
+              await tracker.safeCharge('spec-discovered', affordableNewlyFound.length);
+            }
           }
         }
         discoveredSpecs = originSpecsCache.get(origin) ?? [];

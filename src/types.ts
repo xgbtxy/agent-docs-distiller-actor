@@ -18,6 +18,7 @@ export const ActorInputSchema = z.object({
   includeLinks: z.boolean().default(true),
   maxMarkdownChars: z.number().int().min(0).max(500000).default(50000),
   requestTimeoutMs: z.number().int().min(1000).max(60000).default(15000),
+  maxTotalChargeUsd: z.number().min(0).max(100).default(0),
 });
 
 export type ActorInput = z.infer<typeof ActorInputSchema>;
