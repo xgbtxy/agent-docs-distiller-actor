@@ -1,7 +1,5 @@
 {
-  "actorDatasetSchemaVersion": 1,
-  "title": "Distilled Web & Docs Pages",
-  "description": "Structured LLM-ready Markdown, extracted HTML tables, metadata, and discovered llms.txt / OpenAPI specs.",
+  "actorSpecification": 1,
   "fields": {
     "type": "object",
     "properties": {
