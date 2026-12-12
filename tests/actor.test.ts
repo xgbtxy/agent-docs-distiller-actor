@@ -72,6 +72,49 @@ describe('runActor', () => {
     ]);
   });
 
+  it('collects new references on later pages without repeating earlier requests or mutating prior results', async () => {
+    const origin = 'https://library.example.test';
+    const urls = ['/start', '/catalog', '/end'].map(path => origin + path);
+    const catalog = origin + '/catalog/llms.txt';
+    const missing = origin + '/other/llms.txt';
+    const content = new Map([
+      [urls[0], '<link href="/other/llms.txt" rel="alternate"><main>Start</main>'],
+      [urls[1], '<link href="/catalog/llms.txt" rel="alternate"><main>Books</main>'],
+      [urls[2], '<main><a href="/catalog/llms.txt">Books</a><a href="/other/llms.txt">More</a></main>'],
+      [catalog, '# Catalog\n\n## Books'],
+    ]);
+    const requests: string[] = [];
+    const fetchFn: FetchLike = async target => {
+      requests.push(target);
+      const text = content.get(target);
+      return { ok: !!text, status: text ? 200 : 404, text: async () => text ?? '' };
+    };
+    const deps = {
+      fetchFn,
+      chargeClient: { charge: async () => ({}) },
+      pushData: async () => {},
+      setValue: async () => {},
+    };
+
+    const { items, summary } = await runActor({ urls, discoverSpecs: true, includeLinks: false }, deps);
+    expect(summary.specsDiscovered).toBe(1);
+    expect(items).toMatchObject([
+      { discoveredSpecs: [] },
+      { discoveredSpecs: [{ url: catalog }] },
+      { discoveredSpecs: [{ url: catalog }] },
+    ]);
+    expect(requests).toContain(missing);
+    expect(requests).toContain(catalog);
+    expect(new Set(requests).size).toBe(requests.length);
+
+    requests.length = 0;
+    const capped = await runActor({ urls, discoverSpecs: true, maxTotalChargeUsd: 0.017 }, deps);
+    expect(capped.summary.pagesProcessed).toBe(3);
+    expect(capped.summary.specsDiscovered).toBe(0);
+    expect(capped.summary.totalChargedUsd).toBeLessThanOrEqual(0.017);
+    expect(requests).not.toContain(catalog);
+  });
+
   it('distills pages, follows same-origin doc links, deduplicates spec charges, and tracks Actor.charge counts', async () => {
     const chargeMock = vi.fn(async () => ({}));
     const pushed: Array<DistilledPage | PageErrorItem> = [];

@@ -76,6 +76,7 @@ export async function discoverSpecsForOrigin(
   fetchFn: FetchLike,
   timeoutMs: number,
   guard: UrlGuard = ssrfViolation,
+  attempted: Set<string> = new Set(),
 ): Promise<DiscoveredSpec[]> {
   const probeTargets = new Map<string, SpecType>();
   for (const item of DEFAULT_PROBE_PATHS) {
@@ -91,6 +92,9 @@ export async function discoverSpecsForOrigin(
 
   await Promise.all(
     [...probeTargets.entries()].map(async ([targetUrl, type]) => {
+      // Later pages may add new references, but even missing files should only be tried once.
+      if (attempted.has(targetUrl)) return;
+      attempted.add(targetUrl);
       try {
         const res = await safeFetch(targetUrl, fetchFn, timeoutMs, guard);
         if (!res.ok) return;
