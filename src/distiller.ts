@@ -22,7 +22,7 @@ export interface DistillResult {
   candidateSpecUrls: string[];
 }
 
-const MAIN_SELECTORS = ['main', 'article', '[role="main"]', '.markdown-body', '.docs-content'];
+const MAIN_SELECTORS = ['main', '[role="main"]', 'article', '.markdown-body', '.docs-content'];
 const CONTENT_SELECTOR = MAIN_SELECTORS.join(', ');
 const HEADING_SELECTOR = 'h1, h2, h3, h4, h5, h6';
 
@@ -393,7 +393,17 @@ export function distillHtml(html: string, pageUrl: string, options: DistillOptio
 
   let $root: cheerio.Cheerio<any> = $('body');
   for (const sel of MAIN_SELECTORS) {
-    const match = $(sel).first();
+    const matches = $(sel);
+    if (sel === 'article' && matches.length > 1) {
+      // Move the outer articles together so nested content appears only once.
+      // Keeping the original DOM nodes also preserves example table markers.
+      const articles = matches.not('article article');
+      if (articles.length > 1 && articles.text().trim()) {
+        $root = $('<div></div>').append(articles);
+        break;
+      }
+    }
+    const match = matches.first();
     if (match.length > 0 && match.text().trim().length > 0) {
       $root = match;
       break;
