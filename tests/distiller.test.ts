@@ -83,6 +83,49 @@ describe('structured tables', () => {
     });
   });
 
+  it('appends footer totals after all body groups even when the footer comes first', () => {
+    const html = `<table>
+      <thead><tr><th>Team</th><th>Shift</th><th>Hours</th></tr></thead>
+      <tfoot><tr><th scope="row" colspan="2">Total</th><td>7</td></tr></tfoot>
+      <tbody><tr><td>Blue</td><td>Morning</td><td>3</td></tr></tbody>
+      <tbody><tr><td>Red</td><td>Evening</td><td>4</td></tr></tbody>
+    </table>`;
+    const result = distill(html);
+    expect(result.tables).toEqual([{
+      headers: ['Team', 'Shift', 'Hours'],
+      rows: [
+        { Team: 'Blue', Shift: 'Morning', Hours: '3' },
+        { Team: 'Red', Shift: 'Evening', Hours: '4' },
+        { Team: 'Total', Shift: 'Total', Hours: '7' },
+      ],
+    }]);
+    expect(distill(html, false)).toEqual({ ...result, tables: [] });
+  });
+
+  it('keeps body and footer row spans independent and skips empty footer rows', () => {
+    const { tables } = distill(`<table>
+      <tbody><tr><td rowspan="0">Week</td><td>5</td></tr></tbody>
+      <tfoot>
+        <tr><th rowspan="2" scope="rowgroup">Summary</th><td>5 days</td></tr>
+        <tr><td>40 hours</td></tr>
+        <tr><td colspan="2"> </td></tr>
+      </tfoot>
+    </table>`);
+    expect(tables[0]).toEqual({
+      headers: [],
+      rows: [
+        { column_1: 'Week', column_2: '5' },
+        { column_1: 'Summary', column_2: '5 days' },
+        { column_1: 'Summary', column_2: '40 hours' },
+      ],
+    });
+  });
+
+  it('treats a footer made of header cells as data without inferring column names', () => {
+    const { tables } = distill('<table><tfoot><tr><th>Total</th><th>0</th></tr></tfoot></table>');
+    expect(tables).toEqual([{ headers: [], rows: [{ column_1: 'Total', column_2: '0' }] }]);
+  });
+
   it('keeps every value when header names collide with generated labels', () => {
     const { tables } = distill(`<table>
       <tr><th>Day</th><th>Day (2)</th><th>Day</th><th></th><th>column_4</th></tr>
