@@ -54,6 +54,39 @@ describe('distillHtml', () => {
     expect(result.candidateSpecUrls).toContain('https://docs.acme-agent.test/llms.txt');
   });
 
+  it.each([
+    ['implicit tbody', '<tr><th>Option</th><th>Default</th></tr><tr><td>limit</td><td>10</td></tr>'],
+    ['explicit tbody', '<tbody><tr><th>Option</th><th>Default</th></tr></tbody><tbody><tr><td>limit</td><td>10</td></tr></tbody>'],
+  ])('excludes the column header from data rows with %s and no thead', (_, content) => {
+    const { tables } = distillHtml(`<table>${content}</table>`, 'https://docs.example.test/options', {
+      extractTables: true,
+      includeLinks: false,
+      maxMarkdownChars: 50000,
+    });
+
+    expect(tables).toEqual([{
+      headers: ['Option', 'Default'],
+      rows: [{ Option: 'limit', Default: '10' }],
+    }]);
+  });
+
+  it('keeps row labels as data when the table has no column headers', () => {
+    const html = `<table>
+      <tr><th scope="row">limit</th><td>10</td></tr>
+      <tr><th scope="row">offset</th><td>0</td></tr>
+    </table>`;
+    const { tables } = distillHtml(html, 'https://docs.example.test/options', {
+      extractTables: true,
+      includeLinks: false,
+      maxMarkdownChars: 50000,
+    });
+
+    expect(tables).toEqual([{
+      headers: [],
+      rows: [{ column_1: 'limit', column_2: '10' }, { column_1: 'offset', column_2: '0' }],
+    }]);
+  });
+
   it('truncates markdown when maxMarkdownChars is exceeded', () => {
     const result = distillHtml(sampleHtml, 'https://docs.acme-agent.test/docs/api', {
       extractTables: false,

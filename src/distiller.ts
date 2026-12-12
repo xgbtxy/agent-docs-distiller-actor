@@ -100,25 +100,24 @@ function extractTablesFromRoot($: cheerio.CheerioAPI, root: cheerio.Cheerio<any>
     const $table = $(tableEl);
     const headers: string[] = [];
 
-    const $headerRow = $table.find('thead tr').first();
-    if ($headerRow.length > 0) {
-      $headerRow.find('th, td').each((__, cell) => {
-        headers.push($(cell).text().replace(/\s+/g, ' ').trim());
-      });
-    } else {
-      $table.find('tr').first().find('th').each((__, cell) => {
-        headers.push($(cell).text().replace(/\s+/g, ' ').trim());
-      });
+    // The HTML parser inserts a tbody even when the source omits it.
+    let bodyRows = $table.children('tbody').children('tr');
+    let headerCells = $table.children('thead').children('tr').first().children('th, td');
+    if (!headerCells.length) {
+      const firstCells = bodyRows.first().children('th, td');
+      if (firstCells.length && !firstCells.is('td, [scope="row"], [scope="rowgroup"]')) {
+        headerCells = firstCells;
+        bodyRows = bodyRows.slice(1);
+      }
     }
-
-    const bodyRows = $table.find('tbody tr').length > 0
-      ? $table.find('tbody tr')
-      : $table.find('tr').slice(headers.length > 0 ? 1 : 0);
+    headerCells.each((__, cell) => {
+      headers.push($(cell).text().replace(/\s+/g, ' ').trim());
+    });
 
     const rows: Record<string, string>[] = [];
     bodyRows.each((__, trEl) => {
       const cells: string[] = [];
-      $(trEl).find('td, th').each((___, cell) => {
+      $(trEl).children('td, th').each((___, cell) => {
         cells.push($(cell).text().replace(/\s+/g, ' ').trim());
       });
       if (cells.length === 0 || cells.every((c) => c === '')) return;
