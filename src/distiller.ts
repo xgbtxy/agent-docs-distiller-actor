@@ -49,7 +49,7 @@ function createTurndown(): TurndownService {
   return td;
 }
 
-function resolveHttpUrl(rawHref: string | undefined, baseUrl: string): string | null {
+function parseHttpUrl(rawHref: string | undefined, baseUrl: string): URL | null {
   if (!rawHref) return null;
   const trimmed = rawHref.trim();
   if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('mailto:') || trimmed.startsWith('javascript:')) {
@@ -60,11 +60,30 @@ function resolveHttpUrl(rawHref: string | undefined, baseUrl: string): string | 
     if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') {
       return null;
     }
-    resolved.hash = '';
-    return resolved.toString();
+    return resolved;
   } catch {
     return null;
   }
+}
+
+function resolveHttpUrl(rawHref: string | undefined, baseUrl: string): string | null {
+  const resolved = parseHttpUrl(rawHref, baseUrl);
+  if (!resolved) return null;
+  resolved.hash = '';
+  return resolved.href;
+}
+
+// A combined Markdown file has no single base URL. Rewrite only the rendered
+// destinations after collecting crawl links, and keep section fragments intact.
+function resolveMarkdownDestinations($: cheerio.CheerioAPI, root: cheerio.Cheerio<any>, pageUrl: string) {
+  const base = resolveHttpUrl($('base[href]').first().attr('href'), pageUrl) ?? pageUrl;
+  root.find('a[href], img[src]').each((_, el) => {
+    const attr = el.tagName === 'img' ? 'src' : 'href';
+    const value = $(el).attr(attr)?.trim();
+    if (!value || /^[a-z][a-z\d+.-]*:/i.test(value)) return;
+    const target = parseHttpUrl(value, base);
+    if (target && !target.username && !target.password) $(el).attr(attr, target.href);
+  });
 }
 
 function extractJsonLdTypes($: cheerio.CheerioAPI): string[] {
@@ -323,6 +342,7 @@ export function distillHtml(html: string, pageUrl: string, options: DistillOptio
     }
   });
 
+  resolveMarkdownDestinations($, $root, pageUrl);
   const turndown = createTurndown();
   const rootHtml = $root.html() ?? '';
   let markdown = turndown
