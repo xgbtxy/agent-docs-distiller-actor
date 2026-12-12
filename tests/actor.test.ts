@@ -72,6 +72,40 @@ describe('runActor', () => {
     ]);
   });
 
+  it('does not report or count HTTP 200 HTML fallbacks as llms documents', async () => {
+    const origin = 'https://notes.example.test';
+    const url = origin + '/start';
+    const content = new Map([
+      [url, '<main>Quick start</main>'],
+      [origin + '/llms.txt', '\uFEFF\n<!doctype html><html><body>Welcome</body></html>'],
+      [origin + '/llms-full.txt', '  <HTML lang="en"><body>Home</body></HTML>'],
+    ]);
+    const fetchFn: FetchLike = async target => {
+      const body = content.get(target);
+      return { ok: !!body, status: body ? 200 : 404, text: async () => body ?? '' };
+    };
+    const charge = vi.fn(async (_event: { eventName: string; count: number }) => ({}));
+    const run = () => runActor(
+      { urls: [url], discoverSpecs: true },
+      { fetchFn, chargeClient: { charge }, pushData: async () => {}, setValue: async () => {} },
+    );
+
+    const fallbacks = await run();
+    expect(fallbacks.summary).toMatchObject({ pagesProcessed: 1, specsDiscovered: 0 });
+    expect(fallbacks.items[0]).toMatchObject({ discoveredSpecs: [] });
+    expect(charge.mock.calls.some(([event]) => event.eventName === 'spec-discovered')).toBe(false);
+
+    content.set(origin + '/llms.txt', '# Guide\n\n## Elements\n- [HTML](html.md): Using `<HTML>`');
+    const mixed = await run();
+    expect(mixed.summary.specsDiscovered).toBe(1);
+    expect(mixed.items[0]).toMatchObject({
+      discoveredSpecs: [{ type: 'llms.txt', title: 'Guide', linkCount: 1 }],
+    });
+    expect(charge.mock.calls.filter(([event]) => event.eventName === 'spec-discovered')).toEqual([
+      [{ eventName: 'spec-discovered', count: 1 }],
+    ]);
+  });
+
   it('collects new references on later pages without repeating earlier requests or mutating prior results', async () => {
     const origin = 'https://library.example.test';
     const urls = ['/start', '/catalog', '/end'].map(path => origin + path);
