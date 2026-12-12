@@ -10,6 +10,53 @@ const openApiJson = readFileSync(resolve(__dirname, '../fixtures/openapi.json'),
 const sitemapXml = readFileSync(resolve(__dirname, '../fixtures/sitemap.xml'), 'utf-8');
 
 describe('discoverSpecsForOrigin', () => {
+  it.each(['llms.txt', 'llms-full.txt'])('counts relative file links in %s without following them', async (name) => {
+    const origin = 'https://index.example.test';
+    const target = origin + '/guides/' + name;
+    const body = [
+      '# Handbook', '', 'Base URL: https://index.example.test/books', '',
+      '## Setup',
+      '- [Start](start.md)',
+      '- [Troubleshooting](./help.md?lang=en#faq)',
+      '- [Glossary](../terms.md)',
+      '- [Appendix](/appendix.md)',
+      '## More',
+      '- [Other](https://other.example.test/guide.md)',
+    ].join('\n');
+    const requests: string[] = [];
+    const fetchFn: FetchLike = async url => {
+      requests.push(url);
+      return { ok: url === target, status: url === target ? 200 : 404, text: async () => body };
+    };
+
+    const specs = await discoverSpecsForOrigin(origin, [target], fetchFn, 1000);
+    expect(specs).toMatchObject([{
+      url: target, type: name, linkCount: 5, summary: 'Found 5 markdown links across 2 sections',
+    }]);
+    expect(requests).toHaveLength(5);
+    expect(requests).not.toContain(origin + '/books/start.md');
+  });
+
+  it('counts document links without a base declaration and excludes non-document examples', async () => {
+    const origin = 'https://index.example.test';
+    const body = [
+      '# Read me', '## Files',
+      '- [Guide](guide.md "Start here")',
+      '- [Notes](<release notes.md>)',
+      '![Figure](figure.png)',
+      '[Contents](#files)',
+      '[Help](mailto:help@example.test)',
+      '```md', '- [Example](sample.md)', '```',
+    ].join('\n');
+    const fetchFn: FetchLike = async url => {
+      const ok = url === origin + '/llms.txt';
+      return { ok, status: ok ? 200 : 404, text: async () => body };
+    };
+
+    const specs = await discoverSpecsForOrigin(origin, [], fetchFn, 1000);
+    expect(specs).toMatchObject([{ linkCount: 2, summary: 'Found 2 markdown links across 1 section' }]);
+  });
+
   it('discovers and parses llms.txt and OpenAPI JSON while ignoring 404s and HTML fallbacks', async () => {
     const mockFetch: FetchLike = async (url) => {
       if (url === 'https://docs.acme-agent.test/llms.txt') {
