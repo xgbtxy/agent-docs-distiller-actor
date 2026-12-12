@@ -66,6 +66,20 @@ function createTurndown(): TurndownService {
     bulletListMarker: '-',
   });
   td.remove(['script', 'style', 'noscript']);
+  // Inline image bytes can consume the entire page budget. Keep the readable
+  // label without touching ordinary images or data URI examples in code.
+  td.addRule('embeddedImage', {
+    filter: node => {
+      if (node.nodeName !== 'IMG' && node.nodeName !== 'A') return false;
+      const attribute = node.nodeName === 'IMG' ? 'src' : 'href';
+      return /^\s*data:image\//i.test(node.getAttribute(attribute) ?? '');
+    },
+    replacement: (content, node) => {
+      if (node.nodeName === 'A') return content;
+      const alt = (node.getAttribute('alt') ?? '').replace(/\s+/g, ' ').trim();
+      return td.escape(alt);
+    },
+  });
   td.addRule('documentationCode', {
     filter: node => node.nodeName === 'PRE' && node.firstChild?.nodeName === 'CODE',
     replacement: (_, node) => {

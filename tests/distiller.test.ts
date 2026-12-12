@@ -113,6 +113,37 @@ describe('structured tables', () => {
   });
 });
 
+describe('embedded image data in Markdown', () => {
+  function render(html: string) {
+    return distillHtml('<main>' + html + '</main>', 'https://notes.example.test/', {
+      extractTables: false, includeLinks: true, maxMarkdownChars: 160,
+    });
+  }
+
+  it('keeps the description and subsequent text within budget instead of emitting image bytes', () => {
+    const result = render('<p>Start</p><img src="data:image/png;base64,' + 'QUJD'.repeat(100) +
+      '" alt="North exit"><p>Take the stairs.</p>');
+    expect(result.markdown).toBe('Start\n\nNorth exit\n\nTake the stairs.');
+    expect(result.truncated).toBe(false);
+    expect(result.estimatedTokens).toBe(Math.ceil(result.markdown.length / 4));
+  });
+
+  it('drops decorative data images and retains labels inside ordinary links', () => {
+    const result = render(`
+      <img src="data:image/gif;base64,QUJD" alt="">
+      <a href="/map"><img src=" DATA:IMAGE/SVG+XML,%3Csvg%2F%3E" alt="Map"></a>
+      <a href="data:image/jpeg;base64,QUJD">Preview</a>`);
+    expect(result.markdown).toBe('[Map](https://notes.example.test/map) Preview');
+    expect(result.links).toEqual(['https://notes.example.test/map']);
+  });
+
+  it('leaves ordinary images and code examples intact', () => {
+    const result = render('<img alt="Photo" src="/shot.jpg"><code>data:image/png;base64,QUJD</code>');
+    expect(result.markdown).toContain('![Photo](https://notes.example.test/shot.jpg)');
+    expect(result.markdown).toContain('`data:image/png;base64,QUJD`');
+  });
+});
+
 describe('pages with multiple articles', () => {
   function render(body: string) {
     return distillHtml(body, 'https://bulletin.example.test/', {
