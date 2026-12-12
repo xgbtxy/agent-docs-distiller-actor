@@ -113,6 +113,46 @@ describe('structured tables', () => {
   });
 });
 
+describe('JSON-LD node types', () => {
+  function read(scripts: string) {
+    return distillHtml(scripts + '<main><p>Catalog</p></main>', 'https://library.example.test/', {
+      extractTables: false, includeLinks: false, maxMarkdownChars: 0,
+    });
+  }
+
+  it('collects each type once across graph nodes, embedded objects and multiple scripts', () => {
+    const result = read(`
+      <script type="application/ld+json">{"@graph":[
+        {"@type":["Book","CreativeWork"],"author":{"@type":"Person"}},
+        {"@type":"Book","publisher":{"@type":"Organization"}}
+      ]}</script>
+      <script type="application/ld+json">[{"@type":"Person"},{"@type":"Library"}]</script>`);
+    expect(result.jsonLdTypes).toEqual(['Book', 'CreativeWork', 'Person', 'Organization', 'Library']);
+    expect(result.markdown).toBe('Catalog');
+  });
+
+  it('distinguishes node types from context definitions and typed literal values', () => {
+    const { jsonLdTypes } = read(`<script type="application/ld+json">{
+      "@context":{"chapter":{"@type":"@id"}},
+      "@type":"Article",
+      "dateCreated":{"@value":"2024-02-01","@type":"Date"},
+      "payload":{"@type":"@json","@value":{"@type":"Example"}},
+      "mainEntity":{"@type":"HowTo","step":[{"@type":"HowToStep"}]}
+    }</script>`);
+    expect(jsonLdTypes).toEqual(['Article', 'HowTo', 'HowToStep']);
+  });
+
+  it('isolates malformed scripts and honors the media type without scanning unrelated JSON', () => {
+    const { jsonLdTypes } = read(`
+      <script type="application/ld+json">{broken</script>
+      <script type="application/json">{"@type":"Unrelated"}</script>
+      <script type="Application/LD+JSON; charset=utf-8">
+        {"@graph":{"@type":[null,7,"","  ","CollectionPage"]}}
+      </script>`);
+    expect(jsonLdTypes).toEqual(['CollectionPage']);
+  });
+});
+
 describe('fenced code in documentation bundles', () => {
   function render(body: string, maxMarkdownChars = 0) {
     return distillHtml('<main>' + body + '</main>', 'https://guide.example.test/snippets', {

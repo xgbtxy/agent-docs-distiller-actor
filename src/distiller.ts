@@ -159,28 +159,45 @@ function resolveMarkdownDestinations($: cheerio.CheerioAPI, root: cheerio.Cheeri
   });
 }
 
+// Traverse graph entries and embedded nodes in document order. Context
+// definitions and typed literals describe values, not additional entities.
+function collectNodeTypes(root: unknown, types: Set<string>): void {
+  const pending = [root];
+  while (pending.length) {
+    const value = pending.pop();
+    if (!value || typeof value !== 'object') continue;
+    if (Array.isArray(value)) {
+      for (let i = value.length - 1; i >= 0; i--) pending.push(value[i]);
+      continue;
+    }
+    if ('@value' in value) continue;
+
+    const node = value as Record<string, unknown>;
+    const type = node['@type'];
+    for (const name of Array.isArray(type) ? type : [type]) {
+      if (typeof name === 'string' && name.trim()) types.add(name.trim());
+    }
+    for (const key of Object.keys(node).reverse()) {
+      if (key !== '@context' && key !== '@type') pending.push(node[key]);
+    }
+  }
+}
+
 function extractJsonLdTypes($: cheerio.CheerioAPI): string[] {
   const types = new Set<string>();
-  $('script[type="application/ld+json"]').each((_, el) => {
-    const raw = $(el).text().trim();
+  $('script[type]').each((_, el) => {
+    const script = $(el);
+    const mediaType = script.attr('type')?.split(';', 1)[0].trim().toLowerCase();
+    if (mediaType !== 'application/ld+json') return;
+    const raw = script.text().trim();
     if (!raw) return;
+    let parsed: unknown;
     try {
-      const parsed = JSON.parse(raw) as unknown;
-      const items = Array.isArray(parsed) ? parsed : [parsed];
-      for (const item of items) {
-        if (item && typeof item === 'object' && '@type' in item) {
-          const t = (item as Record<string, unknown>)['@type'];
-          if (typeof t === 'string') types.add(t);
-          else if (Array.isArray(t)) {
-            for (const sub of t) {
-              if (typeof sub === 'string') types.add(sub);
-            }
-          }
-        }
-      }
+      parsed = JSON.parse(raw);
     } catch {
-      // Ignore malformed JSON-LD blocks
+      return; // Other scripts can still contain valid JSON-LD.
     }
+    collectNodeTypes(parsed, types);
   });
   return [...types];
 }
