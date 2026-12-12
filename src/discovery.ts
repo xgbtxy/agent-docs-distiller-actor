@@ -11,7 +11,7 @@ const DEFAULT_PROBE_PATHS: Array<{ path: string; type: SpecType }> = [
 ];
 
 function inferSpecType(url: string): SpecType {
-  const lower = url.toLowerCase();
+  const lower = url.split(/[?#]/, 1)[0].toLowerCase();
   if (lower.endsWith('llms-full.txt')) return 'llms-full.txt';
   if (lower.endsWith('llms.txt')) return 'llms.txt';
   return 'openapi';

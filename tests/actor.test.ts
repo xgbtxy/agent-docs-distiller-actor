@@ -42,6 +42,36 @@ describe('runActor', () => {
     await expect(runActor({ urls: ['ftp://example.com/file'] })).rejects.toThrow();
   });
 
+  it.each([
+    ['openapi.json', 'openapi', '{"openapi":"3.1.0","info":{"title":"Guide"},"paths":{}}'],
+    ['llms.txt', 'llms.txt', '# Guide\n\n## Chapters'],
+    ['llms-full.txt', 'llms-full.txt', '# Guide\n\n## Full text'],
+  ])('counts repeated references to a versioned %s link once', async (name, type, body) => {
+    const url = 'https://guide.example.test/manual/intro';
+    const specUrl = 'https://guide.example.test/v2/' + name + '?version=2';
+    const html = `<head><base href="../v2/"><link rel="alternate" href="${name}?version=2"></head>
+      <main><a href="${name}?version=2#notes">Notes</a><a href="./${name}?version=2">Full</a></main>`;
+    const requests: string[] = [];
+    const fetchFn: FetchLike = async (target) => {
+      requests.push(target);
+      const text = target === url ? html : target === specUrl ? body : '';
+      return { ok: !!text, status: text ? 200 : 404, text: async () => text };
+    };
+    const charge = vi.fn(async (_event: { eventName: string; count: number }) => ({}));
+    const { items, summary } = await runActor(
+      { urls: [url], discoverSpecs: true, followDocLinks: true, includeLinks: true },
+      { fetchFn, chargeClient: { charge }, pushData: async () => {}, setValue: async () => {} },
+    );
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ links: [specUrl], discoveredSpecs: [{ url: specUrl, type }] });
+    expect(requests.filter(target => target === specUrl)).toHaveLength(1);
+    expect(summary.specsDiscovered).toBe(1);
+    expect(charge.mock.calls.filter(([event]) => event.eventName === 'spec-discovered')).toEqual([
+      [{ eventName: 'spec-discovered', count: 1 }],
+    ]);
+  });
+
   it('distills pages, follows same-origin doc links, deduplicates spec charges, and tracks Actor.charge counts', async () => {
     const chargeMock = vi.fn(async () => ({}));
     const pushed: Array<DistilledPage | PageErrorItem> = [];
