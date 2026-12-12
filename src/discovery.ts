@@ -47,7 +47,8 @@ function countDocumentLinks(lines: string[], url: string): number {
 
 function parseLlmsTxt(url: string, type: 'llms.txt' | 'llms-full.txt', body: string): DiscoveredSpec | null {
   const trimmed = body.trim();
-  if (!trimmed || trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) {
+  // Some sites return their HTML shell with HTTP 200 for missing text files.
+  if (!trimmed || /^<(?:!doctype|html)(?:[\s/>]|$)/i.test(trimmed)) {
     return null;
   }
 
