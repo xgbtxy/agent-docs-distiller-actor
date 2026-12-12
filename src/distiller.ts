@@ -227,6 +227,21 @@ function span(value: string | undefined): number {
   return Number.isSafeInteger(count) ? count : 1;
 }
 
+function cellText(cell: cheerio.Cheerio<any>): string {
+  // Read in document order without modifying the tree used for Markdown.
+  const pending = cell.contents().toArray().reverse();
+  let text = '';
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (node.type === 'text') text += node.data;
+    else if (node.type === 'tag' && node.name === 'br') text += ' ';
+    else if ('children' in node) {
+      for (let i = node.children.length - 1; i >= 0; i--) pending.push(node.children[i]);
+    }
+  }
+  return text.replace(/\s+/g, ' ').trim();
+}
+
 // Expand each row group independently. A shared Cell identifies one header
 // spanning several rows, as distinct from two headers with the same label.
 function expandGroup($: cheerio.CheerioAPI, group: cheerio.Cheerio<any>): Grid {
@@ -234,7 +249,7 @@ function expandGroup($: cheerio.CheerioAPI, group: cheerio.Cheerio<any>): Grid {
     $(tr).children('td, th').toArray().map(el => {
       const node = $(el);
       return {
-        text: node.text().replace(/\s+/g, ' ').trim(),
+        text: cellText(node),
         width: Math.min(1000, span(node.attr('colspan')) || 1),
         height: span(node.attr('rowspan')),
       };
