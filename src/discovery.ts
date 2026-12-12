@@ -17,6 +17,34 @@ function inferSpecType(url: string): SpecType {
   return 'openapi';
 }
 
+// Count file references in the index itself. Resolving a relative destination
+// for its scheme does not require fetching it or changing the document URL.
+function countDocumentLinks(lines: string[], url: string): number {
+  const link = /(?<![!\\])\[[^\]]+\]\(\s*(?:<([^<>]+)>|([^\s)]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
+  let count = 0;
+  let fence = '';
+  for (const line of lines) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1].startsWith(fence) && !marker[2].trim()) fence = '';
+      continue;
+    }
+    if (fence) continue;
+    for (const match of line.matchAll(link)) {
+      const destination = (match[1] ?? match[2]).trim();
+      if (!destination || destination.startsWith('#')) continue;
+      try {
+        const { protocol } = new URL(destination, url);
+        if (protocol === 'http:' || protocol === 'https:') count++;
+      } catch {
+        // A malformed entry should not discard the rest of the index.
+      }
+    }
+  }
+  return count;
+}
+
 function parseLlmsTxt(url: string, type: 'llms.txt' | 'llms-full.txt', body: string): DiscoveredSpec | null {
   const trimmed = body.trim();
   if (!trimmed || trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) {
@@ -25,15 +53,17 @@ function parseLlmsTxt(url: string, type: 'llms.txt' | 'llms-full.txt', body: str
 
   const lines = trimmed.split(/\r?\n/);
   const h1 = lines.find((l) => l.startsWith('# '))?.slice(2).trim();
-  const linkCount = (trimmed.match(/\[[^\]]+\]\(https?:\/\/[^)]+\)/g) ?? []).length;
+  const linkCount = countDocumentLinks(lines, url);
   const sectionCount = lines.filter((l) => l.startsWith('## ')).length;
+  const links = linkCount === 1 ? 'link' : 'links';
+  const sections = sectionCount === 1 ? 'section' : 'sections';
 
   return {
     type,
     url,
     title: h1 || type,
     linkCount,
-    summary: `Found ${linkCount} markdown links across ${sectionCount} sections`,
+    summary: `Found ${linkCount} markdown ${links} across ${sectionCount} ${sections}`,
   };
 }
 
