@@ -113,6 +113,47 @@ describe('structured tables', () => {
   });
 });
 
+describe('pages with multiple articles', () => {
+  function render(body: string) {
+    return distillHtml(body, 'https://bulletin.example.test/', {
+      extractTables: true, includeLinks: true, maxMarkdownChars: 0,
+    });
+  }
+
+  it('keeps all top-level articles in order without repeating nested articles or surrounding text', () => {
+    const result = render(`
+      <div>Outside</div>
+      <section><article><h1>Spring</h1><a href="/a">Start</a>
+        <article><h2>Update</h2><p>Bring a map.</p></article>
+      </article></section>
+      <aside><article>Ad</article></aside>
+      <div><article><h1>Summer</h1><a href="/b">Finish</a>
+        <table><tr><th>Day</th></tr><tr><td>Monday</td></tr></table>
+      </article></div>`);
+    expect(result.headings.map(h => h.text)).toEqual(['Spring', 'Update', 'Summer']);
+    expect(result.markdown).toMatch(/Spring[\s\S]+Update[\s\S]+Summer/);
+    expect(result.markdown.match(/Bring a map/g)).toHaveLength(1);
+    expect(result.markdown).not.toMatch(/Outside|Ad/);
+    expect(result.links).toEqual(['https://bulletin.example.test/a', 'https://bulletin.example.test/b']);
+    expect(result.tables[0].rows).toEqual([{ Day: 'Monday' }]);
+  });
+
+  it('respects a main landmark containing several articles and its own introduction', () => {
+    const result = render(`<article>Teaser</article>
+      <div role="main"><p>Calendar</p><article>Autumn</article><article>Winter</article></div>`);
+    expect(result.markdown).toBe('Calendar\n\nAutumn\n\nWinter');
+  });
+
+  it('ignores an empty first article and keeps example tables attached to later articles', () => {
+    const result = render(`<div>Outside</div><article></article>
+      <article><p>Routes</p><aside class="example">
+        <table><tr><th>Trail</th></tr><tr><td>Blue</td></tr></table>
+      </aside></article>`);
+    expect(result.markdown).toBe('Routes');
+    expect(result.tables).toEqual([{ headers: ['Trail'], rows: [{ Trail: 'Blue' }] }]);
+  });
+});
+
 describe('JSON-LD node types', () => {
   function read(scripts: string) {
     return distillHtml(scripts + '<main><p>Catalog</p></main>', 'https://library.example.test/', {
