@@ -16,6 +16,23 @@ describe('structured tables', () => {
     });
   }
 
+  it('separates text across explicit line breaks in table headers and values', () => {
+    const html = `<table>
+      <tr><th>Item</th><th>Pack<br>sizes</th></tr>
+      <tr><td><strong>R</strong>42</td><td><a href="/sizes">10<br><em>25</em></a></td></tr>
+      <tr><td>S<wbr>14</td><td> 5 <BR/> <br> 20 </td></tr>
+    </table>`;
+    const result = distill(html);
+    expect(result.tables).toEqual([{
+      headers: ['Item', 'Pack sizes'],
+      rows: [
+        { Item: 'R42', 'Pack sizes': '10 25' },
+        { Item: 'S14', 'Pack sizes': '5 20' },
+      ],
+    }]);
+    expect(result.markdown).toBe(distill(html, false).markdown);
+  });
+
   it('joins grouped column labels without repeating row-spanning labels', () => {
     const { tables } = distill(`<table>
       <thead>
