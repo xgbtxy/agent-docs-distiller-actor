@@ -153,17 +153,16 @@ function parseHttpUrl(rawHref: string | undefined, baseUrl: string): URL | null 
   }
 }
 
-function resolveHttpUrl(rawHref: string | undefined, baseUrl: string): string | null {
+function resolveHttpUrl(rawHref: string | undefined, baseUrl: string): URL | null {
   const resolved = parseHttpUrl(rawHref, baseUrl);
   if (!resolved) return null;
   resolved.hash = '';
-  return resolved.href;
+  return resolved;
 }
 
 // A combined Markdown file has no single base URL. Rewrite only the rendered
 // destinations after collecting crawl links, and keep section fragments intact.
-function resolveMarkdownDestinations($: cheerio.CheerioAPI, root: cheerio.Cheerio<any>, pageUrl: string) {
-  const base = resolveHttpUrl($('base[href]').first().attr('href'), pageUrl) ?? pageUrl;
+function resolveMarkdownDestinations($: cheerio.CheerioAPI, root: cheerio.Cheerio<any>, base: string) {
   root.find('a[href], img[src]').each((_, el) => {
     const attr = el.tagName === 'img' ? 'src' : 'href';
     const value = $(el).attr(attr)?.trim();
@@ -366,7 +365,7 @@ function extractCandidateSpecs($: cheerio.CheerioAPI, baseUrl: string): string[]
     const href = $(el).attr('href');
     const resolved = resolveHttpUrl(href, baseUrl);
     if (!resolved) return;
-    const lower = resolved.toLowerCase();
+    const lower = resolved.pathname.toLowerCase();
     if (
       lower.endsWith('/llms.txt') ||
       lower.endsWith('/llms-full.txt') ||
@@ -374,7 +373,7 @@ function extractCandidateSpecs($: cheerio.CheerioAPI, baseUrl: string): string[]
       lower.endsWith('/swagger.json') ||
       lower.includes('openapi') && lower.endsWith('.json')
     ) {
-      candidates.add(resolved);
+      candidates.add(resolved.href);
     }
   });
   return [...candidates];
@@ -385,7 +384,8 @@ function extractCandidateSpecs($: cheerio.CheerioAPI, baseUrl: string): string[]
  */
 export function distillHtml(html: string, pageUrl: string, options: DistillOptions): DistillResult {
   const $ = cheerio.load(html);
-  const baseOrigin = new URL(pageUrl).origin;
+  const pageOrigin = new URL(pageUrl).origin;
+  const documentBase = resolveHttpUrl($('base[href]').first().attr('href'), pageUrl)?.href ?? pageUrl;
 
   const metadataTitle =
     $('title').first().text().trim() ||
@@ -397,7 +397,7 @@ export function distillHtml(html: string, pageUrl: string, options: DistillOptio
     '';
 
   const jsonLdTypes = extractJsonLdTypes($);
-  const candidateSpecUrls = extractCandidateSpecs($, pageUrl);
+  const candidateSpecUrls = extractCandidateSpecs($, documentBase);
 
   // Strip boilerplate elements before selecting main content
   $(BOILERPLATE_SELECTORS).remove();
@@ -440,20 +440,19 @@ export function distillHtml(html: string, pageUrl: string, options: DistillOptio
   const sameOriginDocLinks = new Set<string>();
   const NON_HTML_EXT_RE = /\.(json|ya?ml|txt|xml|pdf|zip|tar|gz|png|jpe?g|gif|webp|svg|ico|css|js)$/i;
   $root.find('a[href]').each((_, el) => {
-    const resolved = resolveHttpUrl($(el).attr('href'), pageUrl);
+    const resolved = resolveHttpUrl($(el).attr('href'), documentBase);
     if (!resolved) return;
-    allLinks.add(resolved);
-    const parsed = new URL(resolved);
+    allLinks.add(resolved.href);
     if (
-      parsed.origin === baseOrigin &&
-      resolved !== pageUrl &&
-      !NON_HTML_EXT_RE.test(parsed.pathname)
+      resolved.origin === pageOrigin &&
+      resolved.href !== pageUrl &&
+      !NON_HTML_EXT_RE.test(resolved.pathname)
     ) {
-      sameOriginDocLinks.add(resolved);
+      sameOriginDocLinks.add(resolved.href);
     }
   });
 
-  resolveMarkdownDestinations($, $root, pageUrl);
+  resolveMarkdownDestinations($, $root, documentBase);
   const turndown = createTurndown();
   const rootHtml = $root.html() ?? '';
   const fullMarkdown = turndown.turndown(rootHtml).trim();

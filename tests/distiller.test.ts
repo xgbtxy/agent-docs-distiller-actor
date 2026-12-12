@@ -353,6 +353,50 @@ describe('portable Markdown destinations', () => {
   });
 });
 
+describe('document base and linked specifications', () => {
+  const pageUrl = 'https://guide.example.test/manual/intro';
+  const options = { extractTables: false, includeLinks: true, maxMarkdownChars: 0 };
+
+  it('uses one base for output, document links and specification paths', () => {
+    const page = distillHtml(`<head><base href="/v2/"><base href="/ignored/">
+      <link rel="alternate" href="llms-full.txt?lang=en">
+      </head><main>
+        <a href="openapi.json?version=2&amp;lang=en#tags">Spec</a>
+        <a href="swagger.json">Legacy</a>
+        <a href="setup?os=linux#intro">Setup</a>
+        <a href="help?file=openapi.json">Help</a>
+      </main>`, pageUrl, options);
+    const base = 'https://guide.example.test/v2/';
+    const spec = base + 'openapi.json?version=2&lang=en';
+    expect(page.markdown).toContain('[Spec](' + spec + '#tags)');
+    expect(page.links).toEqual([spec, base + 'swagger.json', base + 'setup?os=linux', base + 'help?file=openapi.json']);
+    expect(page.sameOriginDocLinks).toEqual([base + 'setup?os=linux', base + 'help?file=openapi.json']);
+    expect(page.candidateSpecUrls).toEqual([base + 'llms-full.txt?lang=en', spec, base + 'swagger.json']);
+  });
+
+  it('keeps the original page as the origin for document following', () => {
+    const page = distillHtml(`<base href="https://assets.example.test/v1/">
+      <main><a href="guide">Other</a><a href="https://guide.example.test/start">Start</a></main>`,
+      pageUrl, options);
+    expect(page.links).toEqual(['https://assets.example.test/v1/guide', 'https://guide.example.test/start']);
+    expect(page.sameOriginDocLinks).toEqual(['https://guide.example.test/start']);
+  });
+
+  it('falls back to the page directory and keeps distinct query variants', () => {
+    const page = distillHtml(`<base href="https://["><main>
+      <a href="openapi.json?rev=1#title">First</a>
+      <a href="openapi.json?rev=1#detail">Detail</a>
+      <a href="openapi.json?rev=2">Second</a>
+    </main>`, pageUrl, options);
+    expect(page.candidateSpecUrls).toEqual([
+      'https://guide.example.test/manual/openapi.json?rev=1',
+      'https://guide.example.test/manual/openapi.json?rev=2',
+    ]);
+    expect(page.links).toEqual(page.candidateSpecUrls);
+    expect(page.sameOriginDocLinks).toEqual([]);
+  });
+});
+
 describe('distillHtml', () => {
   it('strips nav/footer boilerplate and extracts clean Markdown, headings, tables, and JSON-LD', () => {
     const result = distillHtml(sampleHtml, 'https://docs.acme-agent.test/docs/api', {
