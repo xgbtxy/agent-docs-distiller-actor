@@ -113,6 +113,46 @@ describe('structured tables', () => {
   });
 });
 
+describe('fenced code in documentation bundles', () => {
+  function render(body: string, maxMarkdownChars = 0) {
+    return distillHtml('<main>' + body + '</main>', 'https://guide.example.test/snippets', {
+      extractTables: false, includeLinks: false, maxMarkdownChars,
+    });
+  }
+
+  it('protects indented backticks and literal blank lines in a Markdown example', () => {
+    const example = 'Start\n  ````\n\n\nSample\n  ````\nEnd';
+    const html = '<pre><code class="language-md">' + example + '</code></pre><p>Resume.</p>';
+    const result = render(html);
+    expect(result.markdown).toBe('`````md\n' + example + '\n`````\n\nResume.');
+    expect(result.truncated).toBe(false);
+  });
+
+  it('closes a shortened example before the notice and keeps the notice inside the limit', () => {
+    const html = '<p>Guide</p><pre><code class="language-js">const label = "' + 'a'.repeat(100) + '";</code></pre>';
+    const result = render(html, 64);
+    expect(result.truncated).toBe(true);
+    expect(result.markdown).toContain('```js\nconst label');
+    expect(result.markdown.endsWith('\n```\n\n...[truncated]')).toBe(true);
+    expect(result.markdown.length).toBeLessThanOrEqual(64);
+    expect(result.estimatedTokens).toBe(Math.ceil(result.markdown.length / 4));
+  });
+
+  it('omits a fence that cannot fit and never cuts a Unicode pair', () => {
+    const html = '<pre><code class="language-example">long example</code></pre>';
+    expect(render(html, 22).markdown).toBe('...[truncated]');
+    expect(render(html, 1).markdown).toHaveLength(1);
+    const text = render('<p>OK\u{1f34e}' + 'x'.repeat(40) + '</p>', 19);
+    expect(text.markdown).toBe('OK\n\n...[truncated]');
+  });
+
+  it('does not reopen a completed block when shortening subsequent prose', () => {
+    const html = '<pre><code>done</code></pre><p>' + 'z'.repeat(60) + '</p>';
+    const { markdown } = render(html, 44);
+    expect(markdown).toBe('```\ndone\n```\n\n' + 'z'.repeat(14) + '\n\n...[truncated]');
+  });
+});
+
 describe('document headings', () => {
   function render(html: string) {
     return distillHtml(html, 'https://handbook.example.test/print', {
