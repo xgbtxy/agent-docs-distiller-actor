@@ -57,6 +57,34 @@ describe('discoverSpecsForOrigin', () => {
     expect(specs).toMatchObject([{ linkCount: 2, summary: 'Found 2 markdown links across 1 section' }]);
   });
 
+  it.each([
+    ['ordinary link', '[Read](read.md)', 1],
+    ['literal example', '`[Read](read.md)`', 0],
+    ['real link and example', '[Read](read.md) or `[Copy](copy.md)`', 1],
+    ['shorter run inside code', '``a ` [Copy](copy.md) ` b`` [Read](read.md)', 1],
+    ['longer run inside code', 'See `a `` [Copy](copy.md) b`', 0],
+    ['three ticks on one line', '```[Copy](copy.md)``` [Read](read.md)', 1],
+    ['unclosed delimiter', 'Example ` [Read](read.md)', 1],
+    ['unmatched then paired runs', '`` [Read](read.md) `[Copy](copy.md)`', 1],
+    ['escaped opening tick', '\\`[Read](read.md)`', 1],
+    ['code in link label', '[`read`](read.md) and [use `[Copy](copy.md)`](use.md)', 2],
+    ['soft break in a span', 'Try `one\n[Copy](copy.md)\ntwo` [Read](read.md)', 1],
+    ['separate list items', '- A ` [Read](read.md)\n- B [More](more.md) `', 2],
+  ] as const)('distinguishes links from code in both indexes: %s', async (_, sample, expected) => {
+    const origin = 'https://library.example.test';
+    const body = '# Library\n\n## Guides\n\n' + sample;
+    const fetchFn: FetchLike = async url => {
+      const ok = url === origin + '/llms.txt' || url === origin + '/llms-full.txt';
+      return { ok, status: ok ? 200 : 404, text: async () => ok ? body : '' };
+    };
+
+    const specs = await discoverSpecsForOrigin(origin, [], fetchFn, 1000);
+    expect(specs.map(spec => spec.linkCount)).toEqual([expected, expected]);
+    for (const spec of specs) {
+      expect(spec.summary).toBe(`Found ${expected} markdown ${expected === 1 ? 'link' : 'links'} across 1 section`);
+    }
+  });
+
   it('discovers and parses llms.txt and OpenAPI JSON while ignoring 404s and HTML fallbacks', async () => {
     const mockFetch: FetchLike = async (url) => {
       if (url === 'https://docs.acme-agent.test/llms.txt') {
