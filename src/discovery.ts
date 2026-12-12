@@ -159,6 +159,7 @@ export function parseSitemapUrls(xmlBody: string, origin: string, maxUrls: numbe
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
       if (parsed.origin !== origin) return;
       if (NON_DOC_ASSET_EXT_RE.test(parsed.pathname)) return;
+      parsed.hash = ''; // Fragments identify sections of the same HTTP resource.
       const normalized = parsed.toString();
       if (!seen.has(normalized)) {
         seen.add(normalized);

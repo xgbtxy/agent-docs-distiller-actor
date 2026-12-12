@@ -154,6 +154,28 @@ describe('discoverSpecsForOrigin', () => {
     expect(parseSitemapUrls(xml, origin, 3)).toEqual([origin + '/start', origin + '/next', origin + '/last']);
   });
 
+  it('deduplicates sitemap fragments before the URL limit and preserves distinct queries', () => {
+    const origin = 'https://guide.example.test';
+    const xml = `<urlset>
+      <url><loc>https://other.example.test/help#intro</loc></url>
+      <url><loc>${origin}/guide#one</loc></url>
+      <url><loc><![CDATA[${origin}/guide#two]]></loc></url>
+      <url><loc>${origin}/guide#</loc></url>
+      <url><loc>${origin}/guide</loc></url>
+      <url><loc>${origin}/help</loc></url>
+      <url><loc>${origin}/guide?version=1#start</loc></url>
+      <url><loc>${origin}/guide?version=1#end</loc></url>
+      <url><loc>${origin}/guide?version=2%23beta#start</loc></url>
+    </urlset>`;
+    const pages = [`${origin}/guide`, `${origin}/help`];
+    expect(parseSitemapUrls(xml, origin, 2)).toEqual(pages);
+    expect(parseSitemapUrls(xml, origin, 10)).toEqual([
+      ...pages,
+      `${origin}/guide?version=1`,
+      `${origin}/guide?version=2%23beta`,
+    ]);
+  });
+
   it('parses same-origin doc URLs from sitemap.xml while filtering cross-origin and asset URLs', async () => {
     const parsed = parseSitemapUrls(sitemapXml, 'https://docs.acme-agent.test', 10);
     expect(parsed).toEqual([
