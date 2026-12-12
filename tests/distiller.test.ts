@@ -113,6 +113,52 @@ describe('structured tables', () => {
   });
 });
 
+describe('portable Markdown destinations', () => {
+  function render(html: string, url = 'https://manual.example.test/v2/start/') {
+    return distillHtml(html, url, { extractTables: false, includeLinks: false, maxMarkdownChars: 0 });
+  }
+
+  it('resolves links and images against the page directory before bundling', () => {
+    const result = render(`<main>
+      <a href="../install/?os=mac&amp;v=2#steps" title="Setup">Install</a>
+      <a href="?lang=fr">French</a>
+      <img src="/media/first step.png" alt="Preview">
+      <img src="//static.example.test/logo.svg" alt="Logo">
+    </main>`);
+    expect(result.markdown).toContain('[Install](https://manual.example.test/v2/install/?os=mac&v=2#steps "Setup")');
+    expect(result.markdown).toContain('[French](https://manual.example.test/v2/start/?lang=fr)');
+    expect(result.markdown).toContain('![Preview](https://manual.example.test/media/first%20step.png)');
+    expect(result.markdown).toContain('![Logo](https://static.example.test/logo.svg)');
+    expect(result.links).toEqual([]);
+    expect(result.sameOriginDocLinks).toEqual([
+      'https://manual.example.test/v2/install/?os=mac&v=2',
+      'https://manual.example.test/v2/start/?lang=fr',
+    ]);
+  });
+
+  it('uses the first document base for Markdown without adding a crawl target', () => {
+    const result = render(`<head><base href="../assets/"><base href="/ignored/"></head>
+      <main><img src="diagram.svg" alt="Diagram"></main>`, 'https://manual.example.test/v2/start/index.html');
+    expect(result.markdown).toBe('![Diagram](https://manual.example.test/v2/assets/diagram.svg)');
+    expect(result.sameOriginDocLinks).toEqual([]);
+  });
+
+  it('falls back to the page URL and leaves explicit schemes, local anchors and code alone', () => {
+    const { markdown } = render(`<head><base href="https://["></head><main>
+      <a href="next">Next</a>
+      <a href="#index">Index</a>
+      <a href="mailto:help@example.test">Help</a>
+      <a href="https://other.example.test">Other</a>
+      <code>[sample](../file)</code>
+    </main>`, 'https://manual.example.test/v2/intro.html');
+    expect(markdown).toContain('[Next](https://manual.example.test/v2/next)');
+    expect(markdown).toContain('[Index](#index)');
+    expect(markdown).toContain('[Help](mailto:help@example.test)');
+    expect(markdown).toContain('[Other](https://other.example.test)');
+    expect(markdown).toContain('`[sample](../file)`');
+  });
+});
+
 describe('distillHtml', () => {
   it('strips nav/footer boilerplate and extracts clean Markdown, headings, tables, and JSON-LD', () => {
     const result = distillHtml(sampleHtml, 'https://docs.acme-agent.test/docs/api', {
@@ -127,8 +173,8 @@ describe('distillHtml', () => {
 
     // Boilerplate stripped
     expect(result.markdown).not.toContain('Copyright 2026 Acme Inc.');
-    expect(result.markdown).not.toContain('[Pricing](/pricing)');
-    expect(result.markdown).not.toContain('[Blog](/blog)');
+    expect(result.markdown).not.toContain('[Pricing](');
+    expect(result.markdown).not.toContain('[Blog](');
 
     // Main content preserved as Markdown
     expect(result.markdown).toContain('# Acme Agent API');
