@@ -123,6 +123,37 @@ describe('discoverSpecsForOrigin', () => {
     });
   });
 
+  it('reads equivalent plain and CDATA locations and decodes only ordinary XML text', () => {
+    const origin = 'https://guide.example.test';
+    const xml = `<urlset>
+      <url><loc>${origin}/search?a=1&amp;b=2</loc></url>
+      <url><loc><![CDATA[${origin}/search?a=1&b=2]]></loc></url>
+      <url><loc><![CDATA[${origin}/search?a=1&amp;b=2]]></loc></url>
+      <url><loc>${origin}/search?a=1&amp;amp;b=2</loc></url>
+      <url><loc>${origin}/parts?x=1&#38;y=2<![CDATA[&z=3]]></loc></url>
+    </urlset>`;
+    expect(parseSitemapUrls(xml, origin, 10)).toEqual([
+      origin + '/search?a=1&b=2',
+      origin + '/search?a=1&amp;b=2',
+      origin + '/parts?x=1&y=2&z=3',
+    ]);
+  });
+
+  it('applies the existing filters and limit to distinct CDATA URLs in document order', () => {
+    const origin = 'https://guide.example.test';
+    const xml = `<urlset>
+      <url><loc><![CDATA[https://other.example.test/page]]></loc></url>
+      <url><loc><![CDATA[${origin}/diagram.png]]></loc></url>
+      <url><loc>  <![CDATA[ ${origin}/start ]]>  </loc></url>
+      <url><loc>${origin}/start</loc></url>
+      <url><loc><![CDATA[${origin}/next]]></loc></url>
+      <url><loc>${origin}/last</loc></url>
+    </urlset>`;
+    expect(parseSitemapUrls(xml, origin, 0)).toEqual([]);
+    expect(parseSitemapUrls(xml, origin, 2)).toEqual([origin + '/start', origin + '/next']);
+    expect(parseSitemapUrls(xml, origin, 3)).toEqual([origin + '/start', origin + '/next', origin + '/last']);
+  });
+
   it('parses same-origin doc URLs from sitemap.xml while filtering cross-origin and asset URLs', async () => {
     const parsed = parseSitemapUrls(sitemapXml, 'https://docs.acme-agent.test', 10);
     expect(parsed).toEqual([

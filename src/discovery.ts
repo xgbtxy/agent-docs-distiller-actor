@@ -1,3 +1,4 @@
+import { Parser } from 'htmlparser2';
 import { marked } from 'marked';
 import { safeFetch, ssrfViolation, type SafeFetchLike, type UrlGuard } from './ssrf.js';
 import type { DiscoveredSpec, SpecType } from './types.js';
@@ -144,22 +145,20 @@ const NON_DOC_ASSET_EXT_RE = /\.(xml|png|jpe?g|gif|svg|webp|ico|css|js|mjs|woff2
  */
 export function parseSitemapUrls(xmlBody: string, origin: string, maxUrls: number): string[] {
   const trimmed = xmlBody.trim();
-  if (!trimmed || trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) {
+  if (maxUrls <= 0 || !trimmed || trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) {
     return [];
   }
 
   const urls: string[] = [];
   const seen = new Set<string>();
-  const locRegex = /<loc>\s*([^<\s]+)\s*<\/loc>/gi;
 
-  for (const match of trimmed.matchAll(locRegex)) {
-    if (urls.length >= maxUrls) break;
-    const rawUrl = match[1].replace(/&amp;/g, '&').trim();
+  function addLocation(rawUrl: string) {
+    if (!rawUrl || /\s/.test(rawUrl)) return;
     try {
       const parsed = new URL(rawUrl);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
-      if (parsed.origin !== origin) continue;
-      if (NON_DOC_ASSET_EXT_RE.test(parsed.pathname)) continue;
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+      if (parsed.origin !== origin) return;
+      if (NON_DOC_ASSET_EXT_RE.test(parsed.pathname)) return;
       const normalized = parsed.toString();
       if (!seen.has(normalized)) {
         seen.add(normalized);
@@ -170,6 +169,25 @@ export function parseSitemapUrls(xmlBody: string, origin: string, maxUrls: numbe
     }
   }
 
+  // XML text callbacks decode references once and leave CDATA literal.
+  // Stop at the URL limit without building a tree for the entire sitemap.
+  let location: string | undefined;
+  const parser = new Parser({
+    onopentag(name) {
+      location = name === 'loc' ? '' : undefined;
+    },
+    ontext(text) {
+      if (location !== undefined) location += text;
+    },
+    onclosetag(name, implied) {
+      if (name === 'loc' && !implied && location !== undefined) {
+        addLocation(location.trim());
+        if (urls.length >= maxUrls) parser.pause();
+      }
+      location = undefined;
+    },
+  }, { xmlMode: true, lowerCaseTags: true });
+  parser.end(trimmed);
   return urls;
 }
 
