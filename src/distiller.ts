@@ -66,7 +66,60 @@ function createTurndown(): TurndownService {
     bulletListMarker: '-',
   });
   td.remove(['script', 'style', 'noscript']);
+  td.addRule('documentationCode', {
+    filter: node => node.nodeName === 'PRE' && node.firstChild?.nodeName === 'CODE',
+    replacement: (_, node) => {
+      const code = node.firstChild as HTMLElement;
+      const language = code.getAttribute('class')?.match(/(?:^|\s)language-([^\s`]+)/)?.[1] ?? '';
+      const text = (code.textContent ?? '').replace(/\n$/, '');
+      // CommonMark accepts a closing fence indented by up to three spaces.
+      let width = 3;
+      for (const match of text.matchAll(/^ {0,3}(`{3,})/gm)) {
+        width = Math.max(width, match[1].length + 1);
+      }
+      const fence = '`'.repeat(width);
+      return '\n\n' + fence + language + '\n' + text + '\n' + fence + '\n\n';
+    },
+  });
   return td;
+}
+
+// A page can end in the middle of a code sample. Reserve room for its closing
+// fence so the next page in the combined document is still read as prose.
+function truncateMarkdown(markdown: string, limit: number): string {
+  const marker = '...[truncated]';
+  const notice = limit < marker.length ? '…' : marker;
+  const budget = limit - notice.length - 2;
+  if (budget <= 0) return notice;
+
+  let end = budget;
+  let open: { start: number; body: number; fence: string } | undefined;
+  for (const line of markdown.matchAll(/^ {0,3}(`{3,})(.*)$/gm)) {
+    if (line.index >= budget) break;
+    const [full, fence, info] = line;
+    if (!open && info.includes('`')) continue; // Inline code with a long delimiter
+    if (open && (fence.length < open.fence.length || info.trim())) continue;
+    if (line.index + full.length > budget) {
+      end = line.index;
+      break;
+    }
+    open = open ? undefined : { start: line.index, body: line.index + full.length + 1, fence };
+  }
+
+  let closing = '';
+  if (open) {
+    const cut = Math.min(end, budget - open.fence.length - 1);
+    if (cut <= open.body) {
+      end = open.start;
+    } else {
+      end = cut;
+      closing = '\n' + open.fence;
+    }
+  }
+  if (/[\uD800-\uDBFF]/.test(markdown.charAt(end - 1))) end--;
+  const prefix = markdown.slice(0, end);
+  const content = closing ? prefix + closing : prefix.trimEnd();
+  return content ? content + '\n\n' + notice : notice;
 }
 
 function parseHttpUrl(rawHref: string | undefined, baseUrl: string): URL | null {
@@ -362,16 +415,10 @@ export function distillHtml(html: string, pageUrl: string, options: DistillOptio
   resolveMarkdownDestinations($, $root, pageUrl);
   const turndown = createTurndown();
   const rootHtml = $root.html() ?? '';
-  let markdown = turndown
-    .turndown(rootHtml)
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  const fullMarkdown = turndown.turndown(rootHtml).trim();
 
-  let truncated = false;
-  if (options.maxMarkdownChars > 0 && markdown.length > options.maxMarkdownChars) {
-    markdown = `${markdown.slice(0, options.maxMarkdownChars)}\n\n...[truncated]`;
-    truncated = true;
-  }
+  const truncated = options.maxMarkdownChars > 0 && fullMarkdown.length > options.maxMarkdownChars;
+  const markdown = truncated ? truncateMarkdown(fullMarkdown, options.maxMarkdownChars) : fullMarkdown;
 
   const estimatedTokens = Math.ceil(markdown.length / 4);
 
