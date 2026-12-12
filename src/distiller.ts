@@ -340,6 +340,12 @@ function extractTablesFromRoot(
         }
       });
     });
+    // Footer rows follow all body groups, even in older markup with an early tfoot.
+    table.children('tfoot').each((_, group) => {
+      for (const row of expandGroup($, $(group))) {
+        if (row.some(cell => cell.text)) data.push(row);
+      }
+    });
     if (!head.length && !data.length) return;
     let width = 0;
     for (const row of [...head, ...data]) width = Math.max(width, row.length);
