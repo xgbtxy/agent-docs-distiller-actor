@@ -22,6 +22,10 @@ export interface DistillResult {
   candidateSpecUrls: string[];
 }
 
+const MAIN_SELECTORS = ['main', 'article', '[role="main"]', '.markdown-body', '.docs-content'];
+const CONTENT_SELECTOR = MAIN_SELECTORS.join(', ');
+const HEADING_SELECTOR = 'h1, h2, h3, h4, h5, h6';
+
 const BOILERPLATE_SELECTORS = [
   'script',
   'style',
@@ -30,7 +34,6 @@ const BOILERPLATE_SELECTORS = [
   'iframe',
   'nav',
   'footer',
-  'header',
   '[role="navigation"]',
   '[role="banner"]',
   '[role="contentinfo"]',
@@ -38,6 +41,23 @@ const BOILERPLATE_SELECTORS = [
   '#cookie-banner',
   '.sidebar',
 ].join(', ');
+
+// Documentation themes often wrap the article title in a header. Keep just
+// the heading markup, without adding header controls or links to the crawl.
+function stripHeaders($: cheerio.CheerioAPI): void {
+  $('header').each((_, el) => {
+    const header = $(el);
+    if (!header.parents(CONTENT_SELECTOR).length) {
+      header.remove();
+      return;
+    }
+    header.find('aside, form, button, [role="button"]').remove();
+    header.find('a').each((_, link) => {
+      $(link).replaceWith($(link).contents());
+    });
+    header.replaceWith(header.find(HEADING_SELECTOR));
+  });
+}
 
 function createTurndown(): TurndownService {
   const td = new TurndownService({
@@ -241,10 +261,9 @@ function extractTablesFromRoot(
 function markExamples($: cheerio.CheerioAPI, enabled: boolean): Examples {
   const examples: Examples = new Map();
   if (!enabled) return examples;
-  const content = 'main, article, [role="main"], .markdown-body, .docs-content';
   $('aside').each((_, el) => {
     const aside = $(el);
-    if (!aside.closest(content).length || !/(?:^|[\s_-])example(?:$|[\s_-])/i.test(aside.attr('class') ?? '')) return;
+    if (!aside.closest(CONTENT_SELECTOR).length || !/(?:^|[\s_-])example(?:$|[\s_-])/i.test(aside.attr('class') ?? '')) return;
     if (aside.parents('aside').length || aside.is('.sidebar, [role="complementary"]')) return;
     aside.find('table').each((__, t) => {
       const table = $(t);
@@ -284,11 +303,9 @@ export function distillHtml(html: string, pageUrl: string, options: DistillOptio
   const $ = cheerio.load(html);
   const baseOrigin = new URL(pageUrl).origin;
 
-  const rawTitle =
+  const metadataTitle =
     $('title').first().text().trim() ||
-    $('meta[property="og:title"]').attr('content')?.trim() ||
-    $('h1').first().text().trim() ||
-    pageUrl;
+    $('meta[property="og:title"]').attr('content')?.trim();
 
   const description =
     $('meta[name="description"]').attr('content')?.trim() ||
@@ -300,12 +317,12 @@ export function distillHtml(html: string, pageUrl: string, options: DistillOptio
 
   // Strip boilerplate elements before selecting main content
   $(BOILERPLATE_SELECTORS).remove();
+  stripHeaders($);
   const examples = markExamples($, options.extractTables);
   $('aside').remove();
 
-  const mainSelectors = ['main', 'article', '[role="main"]', '.markdown-body', '.docs-content', 'body'];
   let $root: cheerio.Cheerio<any> = $('body');
-  for (const sel of mainSelectors) {
+  for (const sel of MAIN_SELECTORS) {
     const match = $(sel).first();
     if (match.length > 0 && match.text().trim().length > 0) {
       $root = match;
@@ -314,7 +331,7 @@ export function distillHtml(html: string, pageUrl: string, options: DistillOptio
   }
 
   const headings: HeadingItem[] = [];
-  $root.find('h1, h2, h3, h4').each((_, el) => {
+  $root.find(HEADING_SELECTOR).each((_, el) => {
     const tag = el.tagName.toLowerCase();
     const level = Number(tag.slice(1));
     const text = $(el).text().replace(/\s+/g, ' ').trim();
@@ -359,7 +376,7 @@ export function distillHtml(html: string, pageUrl: string, options: DistillOptio
   const estimatedTokens = Math.ceil(markdown.length / 4);
 
   return {
-    title: rawTitle.replace(/\s+/g, ' ').trim(),
+    title: metadataTitle?.replace(/\s+/g, ' ') || headings.find(h => h.level === 1)?.text || pageUrl,
     description,
     markdown,
     estimatedTokens,

@@ -113,6 +113,48 @@ describe('structured tables', () => {
   });
 });
 
+describe('document headings', () => {
+  function render(html: string) {
+    return distillHtml(html, 'https://handbook.example.test/print', {
+      extractTables: true, includeLinks: true, maxMarkdownChars: 0,
+    });
+  }
+
+  it('keeps article and section titles without bringing back site headers or controls', () => {
+    const result = render(`
+      <header><h1>Site name</h1></header>
+      <main><article>
+        <header>
+          <h1><a href="/print">Print <code>guide</code></a><button>Copy</button></h1>
+          <p>By the editors</p><nav><h2>Menu</h2></nav><a href="/share">Share</a>
+        </header>
+        <section><header><h2>Paper</h2></header><p>Choose a size.</p></section>
+        <header role="banner"><h2>Promotion</h2></header>
+      </article></main>`);
+    expect(result.title).toBe('Print guide');
+    expect(result.headings).toEqual([{ level: 1, text: 'Print guide' }, { level: 2, text: 'Paper' }]);
+    expect(result.markdown).toBe('# Print `guide`\n\n## Paper\n\nChoose a size.');
+    expect(result.links).toEqual([]);
+    expect(result.sameOriginDocLinks).toEqual([]);
+  });
+
+  it('reports all six heading levels in the same order as the Markdown', () => {
+    const result = render(`<article><h1>Parts</h1><h2>Frame</h2><h3>Support</h3>
+      <h4>Feet</h4><h5>Pads</h5><h6>Thickness</h6></article>`);
+    expect(result.headings.map(h => [h.level, h.text])).toEqual([
+      [1, 'Parts'], [2, 'Frame'], [3, 'Support'], [4, 'Feet'], [5, 'Pads'], [6, 'Thickness'],
+    ]);
+    expect(result.markdown).toContain('##### Pads\n\n###### Thickness');
+  });
+
+  it('prefers title metadata and only uses a primary heading from the selected content', () => {
+    const body = '<h1>Site</h1><div role="main"><h1>Manual</h1></div>';
+    expect(render(body).title).toBe('Manual');
+    expect(render('<meta property="og:title" content="Catalog">' + body).title).toBe('Catalog');
+    expect(render('<title>Library</title>' + body).title).toBe('Library');
+  });
+});
+
 describe('portable Markdown destinations', () => {
   function render(html: string, url = 'https://manual.example.test/v2/start/') {
     return distillHtml(html, url, { extractTables: false, includeLinks: false, maxMarkdownChars: 0 });
