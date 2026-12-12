@@ -30,7 +30,6 @@ const BOILERPLATE_SELECTORS = [
   'iframe',
   'nav',
   'footer',
-  'aside',
   'header',
   '[role="navigation"]',
   '[role="banner"]',
@@ -94,47 +93,149 @@ function extractJsonLdTypes($: cheerio.CheerioAPI): string[] {
   return [...types];
 }
 
-function extractTablesFromRoot($: cheerio.CheerioAPI, root: cheerio.Cheerio<any>): ExtractedTable[] {
+type Cell = { text: string };
+type Grid = Cell[][];
+type Examples = Map<object, cheerio.Cheerio<any>>;
+const MAX_GROUP_CELLS = 250_000;
+
+function span(value: string | undefined): number {
+  const raw = value?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return 1;
+  const count = Number(raw);
+  return Number.isSafeInteger(count) ? count : 1;
+}
+
+// Expand each row group independently. A shared Cell identifies one header
+// spanning several rows, as distinct from two headers with the same label.
+function expandGroup($: cheerio.CheerioAPI, group: cheerio.Cheerio<any>): Grid {
+  const source = group.children('tr').toArray().map(tr =>
+    $(tr).children('td, th').toArray().map(el => {
+      const node = $(el);
+      return {
+        text: node.text().replace(/\s+/g, ' ').trim(),
+        width: Math.min(1000, span(node.attr('colspan')) || 1),
+        height: span(node.attr('rowspan')),
+      };
+    }),
+  );
+  // Preserve the cells as written if a malformed or oversized group cannot be
+  // expanded. Other tables and the page's Markdown can still be delivered.
+  const grid: Grid = source.map(() => []);
+  let expanded = 0;
+  for (const [y, row] of source.entries()) {
+    let x = 0;
+    for (const cell of row) {
+      const { width } = cell;
+      // rowspan="0" extends through the last row of the current group.
+      const height = Math.min(source.length - y, cell.height || source.length);
+      while (grid[y][x]) x++;
+      expanded += width * height;
+      if (expanded > MAX_GROUP_CELLS) return source;
+      for (let r = y; r < y + height; r++) {
+        for (let c = x; c < x + width; c++) {
+          if (grid[r][c]) return source;
+          grid[r][c] = cell;
+        }
+      }
+      x += width;
+    }
+  }
+  return grid;
+}
+
+function implicitHeader($: cheerio.CheerioAPI, row: cheerio.Cheerio<any>, allowUnscoped: boolean): boolean {
+  const th = row.children('th');
+  if (!th.length || th.is('[scope="row"], [scope="rowgroup"]')) return false;
+  const scoped = th.is('[scope="col"], [scope="colgroup"]');
+  if (!allowUnscoped && !scoped) return false;
+  // A blank corner can precede a grouped or explicitly scoped column heading.
+  const blanks = row.children('td');
+  if (!blanks.length) return true;
+  return (scoped || th.is('[colspan]')) && blanks.toArray().every(el => !$(el).text().trim());
+}
+
+function columnNames(head: Grid, width: number): string[] {
+  const used = new Set<string>();
+  const next = new Map<string, number>();
+  const paths: string[][] = [];
+  head.forEach((row, i) => {
+    row.forEach((cell, col) => {
+      if (!cell.text || cell === head[i - 1]?.[col]) return;
+      (paths[col] ??= []).push(cell.text);
+    });
+  });
+  return Array.from({ length: width }, (_, col) => {
+    const base = paths[col]?.join(' / ') || 'column_' + (col + 1);
+    let key = base;
+    let n = next.get(base) ?? 2;
+    while (used.has(key)) key = base + ' (' + n++ + ')';
+    next.set(base, n);
+    used.add(key);
+    return key;
+  });
+}
+
+function extractTablesFromRoot(
+  $: cheerio.CheerioAPI, root: cheerio.Cheerio<any>, examples: Examples,
+): ExtractedTable[] {
   const tables: ExtractedTable[] = [];
   root.find('table').each((_, tableEl) => {
-    const $table = $(tableEl);
-    const headers: string[] = [];
-
-    // The HTML parser inserts a tbody even when the source omits it.
-    let bodyRows = $table.children('tbody').children('tr');
-    let headerCells = $table.children('thead').children('tr').first().children('th, td');
-    if (!headerCells.length) {
-      const firstCells = bodyRows.first().children('th, td');
-      if (firstCells.length && !firstCells.is('td, [scope="row"], [scope="rowgroup"]')) {
-        headerCells = firstCells;
-        bodyRows = bodyRows.slice(1);
-      }
-    }
-    headerCells.each((__, cell) => {
-      headers.push($(cell).text().replace(/\s+/g, ' ').trim());
+    const example = examples.get(tableEl);
+    const table = example ?? $(tableEl);
+    if (example) $(tableEl).remove();
+    const head: Grid = [];
+    const data: Grid = [];
+    table.children('thead').each((_, group) => {
+      for (const row of expandGroup($, $(group))) head.push(row);
     });
-
-    const rows: Record<string, string>[] = [];
-    bodyRows.each((__, trEl) => {
-      const cells: string[] = [];
-      $(trEl).children('td, th').each((___, cell) => {
-        cells.push($(cell).text().replace(/\s+/g, ' ').trim());
+    let infer = !head.length;
+    let allowUnscoped = true;
+    table.children('tbody').each((_, group) => {
+      const body = $(group);
+      const grid = expandGroup($, body);
+      body.children('tr').each((i, tr) => {
+        if (infer && implicitHeader($, $(tr), allowUnscoped)) {
+          head.push(grid[i]);
+          allowUnscoped = $(tr).children('th[colspan]').length > 0;
+        } else {
+          infer = false;
+          if (grid[i].some(cell => cell.text)) data.push(grid[i]);
+        }
       });
-      if (cells.length === 0 || cells.every((c) => c === '')) return;
-
-      const rowObj: Record<string, string> = {};
-      for (let i = 0; i < cells.length; i++) {
-        const key = headers[i] || `column_${i + 1}`;
-        rowObj[key] = cells[i] ?? '';
-      }
-      rows.push(rowObj);
     });
-
-    if (headers.length > 0 || rows.length > 0) {
-      tables.push({ headers, rows });
-    }
+    if (!head.length && !data.length) return;
+    let width = 0;
+    for (const row of [...head, ...data]) width = Math.max(width, row.length);
+    const keys = columnNames(head, width);
+    const rows = data.map(row => {
+      const entries: [string, string][] = [];
+      row.forEach((cell, i) => entries.push([keys[i], cell.text]));
+      return Object.fromEntries(entries);
+    });
+    tables.push({ headers: head.length ? keys : [], rows });
   });
   return tables;
+}
+
+// Keep marked examples in document order for structured output only. Empty
+// markers do not contribute text to root selection and never reach Turndown.
+function markExamples($: cheerio.CheerioAPI, enabled: boolean): Examples {
+  const examples: Examples = new Map();
+  if (!enabled) return examples;
+  const content = 'main, article, [role="main"], .markdown-body, .docs-content';
+  $('aside').each((_, el) => {
+    const aside = $(el);
+    if (!aside.closest(content).length || !/(?:^|[\s_-])example(?:$|[\s_-])/i.test(aside.attr('class') ?? '')) return;
+    if (aside.parents('aside').length || aside.is('.sidebar, [role="complementary"]')) return;
+    aside.find('table').each((__, t) => {
+      const table = $(t);
+      if (!table.find('th').length || table.parents('table').length || table.closest('aside')[0] !== el) return;
+      const marker = $('<table></table>');
+      aside.before(marker);
+      examples.set(marker[0], table);
+    });
+  });
+  return examples;
 }
 
 function extractCandidateSpecs($: cheerio.CheerioAPI, baseUrl: string): string[] {
@@ -180,6 +281,8 @@ export function distillHtml(html: string, pageUrl: string, options: DistillOptio
 
   // Strip boilerplate elements before selecting main content
   $(BOILERPLATE_SELECTORS).remove();
+  const examples = markExamples($, options.extractTables);
+  $('aside').remove();
 
   const mainSelectors = ['main', 'article', '[role="main"]', '.markdown-body', '.docs-content', 'body'];
   let $root: cheerio.Cheerio<any> = $('body');
@@ -201,7 +304,7 @@ export function distillHtml(html: string, pageUrl: string, options: DistillOptio
     }
   });
 
-  const tables = options.extractTables ? extractTablesFromRoot($, $root) : [];
+  const tables = options.extractTables ? extractTablesFromRoot($, $root, examples) : [];
 
   const allLinks = new Set<string>();
   const sameOriginDocLinks = new Set<string>();

@@ -7,6 +7,112 @@ import { distillHtml } from '../src/distiller.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const sampleHtml = readFileSync(resolve(__dirname, '../fixtures/sample-docs.html'), 'utf-8');
 
+describe('structured tables', () => {
+  function distill(content: string, extractTables = true) {
+    return distillHtml(`<main><h1>Schedule</h1>${content}</main>`, 'https://docs.example.test/schedule', {
+      extractTables,
+      includeLinks: true,
+      maxMarkdownChars: 50000,
+    });
+  }
+
+  it('joins grouped column labels without repeating row-spanning labels', () => {
+    const { tables } = distill(`<table>
+      <thead>
+        <tr><th rowspan="2">Room</th><th colspan="2">Open</th></tr>
+        <tr><th>Mon</th><th>Tue</th></tr>
+      </thead>
+      <tbody>
+        <tr><th rowspan="2" scope="rowgroup">Studio</th><td>9</td><td>11</td></tr>
+        <tr><td colspan="2">Closed</td></tr>
+      </tbody>
+    </table>`);
+    expect(tables).toEqual([{
+      headers: ['Room', 'Open / Mon', 'Open / Tue'],
+      rows: [
+        { Room: 'Studio', 'Open / Mon': '9', 'Open / Tue': '11' },
+        { Room: 'Studio', 'Open / Mon': 'Closed', 'Open / Tue': 'Closed' },
+      ],
+    }]);
+  });
+
+  it('infers grouped headers with an empty corner and keeps row labels as data', () => {
+    const { tables } = distill(`<table>
+      <tr><td rowspan="2"></td><th colspan="2" scope="colgroup">Seats</th></tr>
+      <tr><th>Open</th><th>Total</th></tr>
+      <tr><th scope="row">Patio</th><td>2</td><td>6</td></tr>
+    </table>`);
+    expect(tables[0]).toEqual({
+      headers: ['column_1', 'Seats / Open', 'Seats / Total'],
+      rows: [{ column_1: 'Patio', 'Seats / Open': '2', 'Seats / Total': '6' }],
+    });
+  });
+
+  it('limits a zero rowspan to its own row group', () => {
+    const { tables } = distill(`<table>
+      <tbody>
+        <tr><td rowspan="0">East</td><td>9</td></tr>
+        <tr><td>10</td></tr>
+      </tbody>
+      <tbody><tr><td>West</td><td>12</td></tr></tbody>
+    </table>`);
+    expect(tables[0]).toEqual({
+      headers: [],
+      rows: [
+        { column_1: 'East', column_2: '9' },
+        { column_1: 'East', column_2: '10' },
+        { column_1: 'West', column_2: '12' },
+      ],
+    });
+  });
+
+  it('keeps every value when header names collide with generated labels', () => {
+    const { tables } = distill(`<table>
+      <tr><th>Day</th><th>Day (2)</th><th>Day</th><th></th><th>column_4</th></tr>
+      <tr><td>A</td><td>B</td><td>C</td><td>D</td><td>E</td></tr>
+    </table>`);
+    expect(tables[0].headers).toEqual(['Day', 'Day (2)', 'Day (3)', 'column_4', 'column_4 (2)']);
+    expect(Object.values(tables[0].rows[0])).toEqual(['A', 'B', 'C', 'D', 'E']);
+  });
+
+  it('keeps marked examples in table order without changing Markdown, headings or links', () => {
+    const table = (label: string) => `<table><tr><th>Day</th></tr><tr><td>${label}</td></tr></table>`;
+    const content = `${table('First')}
+      <aside class="example"><h2>Extra</h2><a href="/extra">Notes</a>${table('Middle')}</aside>
+      <aside>${table('Ad')}</aside>
+      <aside class="example" role="complementary">${table('Side')}</aside>
+      <aside class="sidebar">${table('Menu')}</aside>
+      ${table('Last')}`;
+    const result = distill(content);
+    expect(result.tables.map(t => t.rows[0].Day)).toEqual(['First', 'Middle', 'Last']);
+    expect(result.markdown).not.toContain('Middle');
+    expect(result.headings).toEqual([{ level: 1, text: 'Schedule' }]);
+    expect(result.links).toEqual([]);
+    expect(distill(content, false)).toEqual({ ...result, tables: [] });
+  });
+
+  it('preserves source cells for an overlapping span and continues with later tables', () => {
+    const { tables } = distill(`<table>
+      <tr><td>A</td><td rowspan="2">B</td></tr>
+      <tr><td colspan="2">C</td></tr>
+    </table><table><tr><td>Next</td></tr></table>`);
+    expect(tables).toEqual([
+      { headers: [], rows: [{ column_1: 'A', column_2: 'B' }, { column_1: 'C' }] },
+      { headers: [], rows: [{ column_1: 'Next' }] },
+    ]);
+  });
+
+  it('retains raw rows when expanding spans would exceed the row group budget', () => {
+    const { tables } = distill(`<table>
+      <tr><td rowspan="0" colspan="1000">All</td></tr>
+      ${'<tr><td>One</td></tr>'.repeat(250)}
+    </table>`);
+    expect(tables[0].rows).toHaveLength(251);
+    expect(tables[0].rows[0]).toEqual({ column_1: 'All' });
+    expect(tables[0].rows[250]).toEqual({ column_1: 'One' });
+  });
+});
+
 describe('distillHtml', () => {
   it('strips nav/footer boilerplate and extracts clean Markdown, headings, tables, and JSON-LD', () => {
     const result = distillHtml(sampleHtml, 'https://docs.acme-agent.test/docs/api', {
