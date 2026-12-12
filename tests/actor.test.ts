@@ -229,6 +229,43 @@ describe('runActor', () => {
     expect(summary.totalChargedUsd).toBe(0.007);
   });
 
+  it('ignores sitemap fragments for queued pages but keeps them in Markdown links', async () => {
+    const origin = 'https://guide.example.test';
+    const xml = `<urlset>
+      <url><loc>${origin}/guide#one</loc></url>
+      <url><loc>${origin}/guide#two</loc></url>
+      <url><loc>${origin}/help</loc></url>
+    </urlset>`;
+    const requested: string[] = [];
+    const charge = vi.fn(async () => ({}));
+    const { items, summary } = await runActor(
+      {
+        urls: [`${origin}/guide`],
+        sitemapSeed: true,
+        followDocLinks: false,
+        discoverSpecs: false,
+        maxPages: 2,
+        maxTotalChargeUsd: 0.012,
+      },
+      {
+        fetchFn: async (url) => {
+          requested.push(url);
+          const body = url === `${origin}/sitemap.xml` ? xml : '<main><a href="/guide#two">Details</a></main>';
+          return { ok: true, status: 200, text: async () => body };
+        },
+        chargeClient: { charge },
+        pushData: async () => {},
+        setValue: async () => {},
+      },
+    );
+
+    expect(requested).toEqual([`${origin}/sitemap.xml`, `${origin}/guide`, `${origin}/help`]);
+    expect(items[0]).toMatchObject({ markdown: expect.stringContaining(`[Details](${origin}/guide#two)`) });
+    expect(summary.pagesProcessed).toBe(2);
+    expect(summary.totalChargedUsd).toBeCloseTo(0.012);
+    expect(charge).toHaveBeenCalledTimes(3); // One start and two distinct pages.
+  });
+
   it('seeds same-origin URLs from sitemap.xml when sitemapSeed is enabled and respects maxPages', async () => {
     const requestedUrls: string[] = [];
     const baseFetch = createFixtureFetch();
