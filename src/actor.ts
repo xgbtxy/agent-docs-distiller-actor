@@ -138,7 +138,7 @@ export async function runActor(rawInput: RawActorInput | unknown, deps: ActorDep
       }
     }
   }
-  const originSpecsCache = new Map<string, DiscoveredSpec[]>();
+  const originSpecsCache = new Map<string, { attempted: Set<string>; specs: DiscoveredSpec[] }>();
   const chargedSpecUrls = new Set<string>();
 
   const items: Array<DistilledPage | PageErrorItem> = [];
@@ -183,7 +183,8 @@ export async function runActor(rawInput: RawActorInput | unknown, deps: ActorDep
       let discoveredSpecs: DiscoveredSpec[] = [];
       if (input.discoverSpecs) {
         const origin = new URL(finalUrl).origin;
-        if (!originSpecsCache.has(origin)) {
+        const cached = originSpecsCache.get(origin) ?? { attempted: new Set<string>(), specs: [] };
+        if (!cached.attempted.size || distilled.candidateSpecUrls.some(url => !cached.attempted.has(url))) {
           // Reserve the current page-distilled fee so spec charges never push totalChargedUsd over maxTotalChargeUsd
           const maxAffordableSpecs =
             spendCapUsd === undefined
@@ -210,6 +211,7 @@ export async function runActor(rawInput: RawActorInput | unknown, deps: ActorDep
               fetchFn,
               input.requestTimeoutMs,
               guard,
+              cached.attempted,
             );
             const newlyFound = rawSpecs.filter((s) => !chargedSpecUrls.has(s.url));
             const affordableNewlyFound = Number.isFinite(maxAffordableSpecs)
@@ -220,7 +222,9 @@ export async function runActor(rawInput: RawActorInput | unknown, deps: ActorDep
               ...affordableNewlyFound.map((s) => s.url),
             ]);
             const retainedSpecs = rawSpecs.filter((s) => allowedUrls.has(s.url));
-            originSpecsCache.set(origin, retainedSpecs);
+            // Keep earlier page results identical to what was already written to the dataset.
+            const specs = [...cached.specs, ...retainedSpecs].sort((a, b) => a.url.localeCompare(b.url));
+            originSpecsCache.set(origin, { attempted: cached.attempted, specs });
 
             if (affordableNewlyFound.length > 0) {
               for (const s of affordableNewlyFound) chargedSpecUrls.add(s.url);
@@ -228,7 +232,7 @@ export async function runActor(rawInput: RawActorInput | unknown, deps: ActorDep
             }
           }
         }
-        discoveredSpecs = originSpecsCache.get(origin) ?? [];
+        discoveredSpecs = originSpecsCache.get(origin)?.specs ?? [];
       }
 
       if (input.followDocLinks) {
